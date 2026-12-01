@@ -1,6 +1,10 @@
 {
   "name": "ayaneo3companion",
   "version": "1.4.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Rayekkk/Ayaneo3Companion.git"
+  },
   "description": "AYANEO 3 hardware controls for Decky Loader",
   "license": "BSD-3-Clause",
   "type": "module",
