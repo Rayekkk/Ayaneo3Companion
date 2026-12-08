@@ -2,7 +2,7 @@
 
 All notable changes to AYANEO 3 Companion, newest first.
 
-## [Unreleased]
+## [1.5.0] - 2026-12-08
 
 ### ✨ Added
 
@@ -14,8 +14,15 @@ All notable changes to AYANEO 3 Companion, newest first.
 
 ### 🔧 Changed
 
-- **Updates:** **Update to <version>** downloads the release and opens Decky's install window; no more installing
+- **Updates:** **Update to &lt;version&gt;** downloads the release and opens Decky's install window; no more installing
   the ZIP by hand.
+
+### 🐛 Fixed
+
+- **Screen:** after a plugin update the screen definition comes back when it had replaced another one; before, the
+  other one stayed active and needed confirming again.
+- **Controller:** module reads and Reset no longer race a TM Guard power cycle for the controller's device node.
+- **TM Guard:** a gamepad that re-enumerates during its USB reset no longer leaves the mode switch half finished.
 
 ## [1.4.0] - 2026-11-15
 

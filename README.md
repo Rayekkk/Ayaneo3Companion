@@ -61,7 +61,7 @@ On a fresh system the QAM button may not work before Companion fixes the key bin
 
 ```bash
 chmod +x bootstrap.sh
-./bootstrap.sh Ayaneo3Companion-1.4.0.zip
+./bootstrap.sh Ayaneo3Companion-1.5.0.zip
 ```
 
 Decky Loader must already be installed. The installer checks the device and the whole ZIP,
