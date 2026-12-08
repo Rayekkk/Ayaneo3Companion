@@ -9,7 +9,7 @@ import { confirmAction, infoRow, notify, PageHeader, PageShell, SectionLink } fr
 import { unwrap } from "./shared";
 import { SLIDER_TRACK } from "./steamInternals";
 import { settle, type Result } from "./result";
-import { AboutPage, INSTALL_HINT, UpdateController, UpdateSection, type UpdateCheck, type UpdateDownload } from "./about";
+import { AboutPage, INSTALL_HINT, UpdateController, UpdateSection, type UpdateCheck, type UpdateDownload, UpdateBanner } from "./about";
 import { SECTION_TITLES, sectionIcons, type SectionKey } from "./sections";
 import { useControllerQueue } from "./controller_queue";
 import { AudioPage, BatteryPage, ButtonsPage, DisplayPage, MagicModulesPage, VibrationPage } from "./device_pages";
@@ -382,6 +382,7 @@ const Content: FC = () => {
   </PanelSection>;
 
   if (!activeSection) return <PageShell rootRef={panelRef}>
+    {updates && <UpdateBanner controller={updates} onOpen={() => openSection("about")} />}
     <PanelSection title="Hardware controls">
       {link("tdp", tdpSettings ? overviewSummary(tdpSettings) : "Power limits and CPU settings", undefined)}
       {link("fan", fanSummary(fanState), undefined)}
@@ -482,6 +483,7 @@ export default definePlugin(() => {
   startTdpWatcher();
   updates?.dispose();
   updates = new UpdateController({ check: checkForUpdates, download: performUpdate }, "ayaneo3companion");
+  updates.watch();
   return {
     name: "AYANEO 3 Companion",
     titleView: <div className={staticClasses.Title}>AYANEO 3 Companion</div>,

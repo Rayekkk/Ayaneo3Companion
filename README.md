@@ -79,8 +79,9 @@ switch back in **Decky Settings → General → Store channel → Default**.
 ### Updating
 
 1. Open **About → Check for updates**.
-2. Download the new version; the ZIP appears in your Downloads folder.
-3. Install it through **Decky Settings → Developer → Install plugin from ZIP**.
+2. Choose **Update to &lt;version&gt;**. The ZIP is checked, saved to your Downloads folder and Decky's install
+   window opens.
+3. Confirm it. If you closed the window, **Install &lt;version&gt;** opens it again.
 
 Companion keeps its settings across updates. Only stable releases are offered, and the ZIP's
 version, size, SHA-256 digest and contents are checked before it is saved.

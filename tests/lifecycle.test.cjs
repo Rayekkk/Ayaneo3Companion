@@ -341,7 +341,7 @@ test('About: the shared page with Updates last, on the plugin update RPCs, a ~/ 
     latest_version: '1.0.3', size: 1048576 }); await settle();
   void about.updates.run('download', '1.0.3');
   assert.deepEqual(h.calls.find(call => call.name === 'perform_update').args, ['1.0.3'], 'the download is bound to the shown version');
-  h.respond('perform_update', { ok: true, version: '1.0.3', path: '/home/deck/Downloads/Ayaneo3Companion-1.0.3.zip', sha256: 'a' }); await settle();
+  h.respond('perform_update', { ok: true, version: '1.0.3', path: '/home/deck/Downloads/Ayaneo3Companion-1.0.3.zip', sha256: 'a', plugin: 'X' }); await settle();
   const tree = all(page(h, 'AboutPage'));
   assert.ok(tree.some(n => [].concat(n.props?.children ?? []).includes('~/Downloads/Ayaneo3Companion-1.0.3.zip')), 'the saved ZIP shows as ~/…');
   const sections = tree.filter(n => n.type === 'PanelSection').map(n => n.props.title);
