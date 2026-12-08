@@ -7,7 +7,18 @@
   "bin": "dist/index.js",
   "version": "1.4.0",
   "publish": {
-    "tags": ["utilities", "hardware", "performance"],
+    "tags": [
+      "root",
+      "hardware",
+      "rgb",
+      "remap",
+      "controller",
+      "power",
+      "cpu",
+      "battery",
+      "audio",
+      "speakers"
+    ],
     "description": "TDP, fan curves, vibration, lighting, extra buttons, Magic Modules, charging bypass, speaker tuning and OLED/HDR support for AYANEO 3.",
     "image": "https://raw.githubusercontent.com/Rayekkk/Ayaneo3Companion/main/Ayaneo3Companion.png"
   }
