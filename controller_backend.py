@@ -351,8 +351,8 @@ def _switch_to_custom_mode_fd(fd, response: bytes | None = None) -> bool:
         time.sleep(delay)
         current = _hid_exchange(fd, AYA_CHECK)
         if current and not controller_requires_custom(current):
+            _consume_power_cycle()  # custom mode is confirmed: the next TM press gets its own power cycle
             _reset_stale_tm_gamepad()
-            _consume_power_cycle()  # the next TM press gets its own power cycle
             return True
     raise RuntimeError("controller did not enter custom mode")
 
@@ -457,7 +457,10 @@ def _reset_stale_tm_gamepad() -> bool:
         except (OSError, ValueError):
             continue
         import fcntl  # Linux only, like the device it resets
-        fd = os.open(node, os.O_WRONLY)
+        try:
+            fd = os.open(node, os.O_WRONLY)
+        except FileNotFoundError:
+            continue  # re-enumerated between the sysfs read and the open
         try:
             fcntl.ioctl(fd, USBDEVFS_RESET, 0)
         except OSError as error:
@@ -476,8 +479,8 @@ def _reset_stale_tm_gamepad() -> bool:
 
 
 def read_module_layout() -> tuple[dict, dict]:
-    path = vendor_hidraw()
     with controller_apply_lock:
+        path = vendor_hidraw()  # inside the lock: a TM power cycle re-enumerates the node
         fd = os.open(path, os.O_RDWR | os.O_NONBLOCK)
         try:
             return decode_module_layout(_hid_exchange(fd, AYA_CHECK))
@@ -707,8 +710,8 @@ def reset_controller_modules(config: dict, restore_buttons: bool) -> None:
     if not ec_backend.controller_powered():
         ec_backend.set_controller_power(True)
         time.sleep(0.75)
-    path = vendor_hidraw()
     with controller_apply_lock:
+        path = vendor_hidraw()
         fd = os.open(path, os.O_RDWR | os.O_NONBLOCK)
         try:
             check = _hid_exchange(fd, AYA_CHECK)

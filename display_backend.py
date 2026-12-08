@@ -158,8 +158,12 @@ def _backup_display_script(data: bytes) -> Path:
     return target
 
 
-def install_display_script(replace_existing: bool = False) -> Path | None:
-    """Install or upgrade only a display definition owned by this plugin."""
+def install_display_script(replace_existing: bool = False, restore: bool = False) -> Path | None:
+    """Install or upgrade only a display definition owned by this plugin.
+
+    restore=True (startup): replace without asking the definition the user already
+    confirmed replacing, which every update's uninstall put back from its backup.
+    """
     companion_common.require_supported_device("display definition")
     if LUA_TARGET.is_symlink():
         raise RuntimeError("refusing to replace a symlinked gamescope definition")
@@ -169,12 +173,15 @@ def install_display_script(replace_existing: bool = False) -> Path | None:
         return None
     backup = None
     if LUA_TARGET.exists() and not display_script_owned(LUA_TARGET):
-        if not replace_existing:
-            raise RuntimeError("display definition replacement requires confirmation")
         existing = read_script(LUA_TARGET)
-        if existing is None:
+        if restore and existing is not None and existing == _replaced_definition():
+            pass  # already backed up when the user confirmed
+        elif not replace_existing:
+            raise RuntimeError("display definition replacement requires confirmation")
+        elif existing is None:
             raise RuntimeError("the existing display definition cannot be read safely")
-        backup = _backup_display_script(existing)
+        else:
+            backup = _backup_display_script(existing)
     # Rewriting identical bytes would move the mtime restart_needed() compares.
     if not is_our_display_script(LUA_TARGET):
         write_script(LUA_SOURCE.read_bytes())

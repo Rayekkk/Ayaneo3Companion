@@ -1450,7 +1450,7 @@ class Plugin:
                      or display_backend.display_script_owned(display_backend.LEGACY_LUA_TARGET)
                      or display_backend.native_profile_present())):
             try:
-                await self._offload(display_backend.install_display_script)
+                await self._offload(display_backend.install_display_script, restore=True)
             except Exception as error:
                 decky.logger.warning(f"{LOG} display-definition restoration failed: {error}")
         elif hardware_allowed and saved_screen_fix is False and existing_screen:

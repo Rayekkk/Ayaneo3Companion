@@ -79,7 +79,7 @@ class BootRecoveryTests(unittest.IsolatedAsyncioTestCase):
         # needed to verify the boot-time desired-state transaction.
         self.plugin._closing = True
 
-    def _install_display(self, *_args):
+    def _install_display(self, *_args, **_kwargs):
         self.lua.parent.mkdir(parents=True, exist_ok=True)
         self.lua.write_bytes(display_backend.DISPLAY_SCRIPT_MARKER + b"-- fixture\n")
 

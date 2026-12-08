@@ -303,6 +303,16 @@ class DisplayDefinitionTests(unittest.TestCase):
                 with mock.patch.object(display_backend, "native_profile_present", return_value=False):
                     display_backend.remove_display_script()
                 self.assertEqual(target.read_bytes(), foreign)
+                # Every update uninstalls first: the next start takes the confirmed replacement back.
+                with self.assertRaisesRegex(RuntimeError, "requires confirmation"):
+                    display_backend.install_display_script()
+                self.assertIsNone(display_backend.install_display_script(restore=True))
+                self.assertEqual(target.read_bytes(), current)
+                self.assertEqual(len(list(backups.iterdir())), 1, "no second backup")
+                # Something new there was never confirmed.
+                target.write_bytes(b"-- another definition\n")
+                with self.assertRaisesRegex(RuntimeError, "requires confirmation"):
+                    display_backend.install_display_script(restore=True)
 
     def test_backups_are_copied_out_of_the_slot_local_var(self):
         with tempfile.TemporaryDirectory() as directory:
