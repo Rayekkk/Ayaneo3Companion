@@ -3,10 +3,11 @@
 // https://github.com/Rayekkk/Ayaneo3Companion
 
 import { callable, definePlugin, useQuickAccessVisible } from "@decky/api";
-import { DropdownItem, Field, gamepadSliderClasses, PanelSection, PanelSectionRow, Spinner, staticClasses, ToggleField } from "@decky/ui";
+import { DropdownItem, Field, PanelSection, PanelSectionRow, Spinner, staticClasses, ToggleField } from "@decky/ui";
 import { FC, useCallback, useEffect, useRef, useState } from "react";
 import { confirmAction, infoRow, notify, PageHeader, PageShell, SectionLink } from "./ui";
 import { unwrap } from "./shared";
+import { SLIDER_TRACK } from "./steamInternals";
 import { settle, type Result } from "./result";
 import { AboutPage, INSTALL_HINT, UpdateController, UpdateSection, type UpdateCheck, type UpdateDownload } from "./about";
 import { SECTION_TITLES, sectionIcons, type SectionKey } from "./sections";
@@ -423,9 +424,9 @@ const Content: FC = () => {
         <PanelSectionRow><SlowSliderField label="Saturation" disabled={controllerBusy} value={rgbEdit.saturation} min={0} max={100} valueSuffix="%" className="AyaneoRgbSaturation" onChange={saturation => previewRgb({ ...desiredRgb.current, saturation })} onChangeEnd={saturation => commitRgb({ ...desiredRgb.current, saturation }, "color")} /></PanelSectionRow>
         <PanelSectionRow><SlowSliderField label="Brightness" disabled={controllerBusy} value={rgbEdit.brightness} min={0} max={100} valueSuffix="%" className="AyaneoRgbBrightness" onChange={brightness => previewRgb({ ...desiredRgb.current, brightness })} onChangeEnd={brightness => commitRgb({ ...desiredRgb.current, brightness }, "brightness")} /></PanelSectionRow>
         <style>{`
-          .AyaneoRgbHue .${gamepadSliderClasses.SliderTrack} { background: linear-gradient(to right, hsl(0,100%,50%), hsl(60,100%,50%), hsl(120,100%,50%), hsl(180,100%,50%), hsl(240,100%,50%), hsl(300,100%,50%), hsl(360,100%,50%)) !important; --left-track-color: #0000 !important; --colored-toggles-main-color: #0000 !important; }
-          .AyaneoRgbSaturation .${gamepadSliderClasses.SliderTrack} { background: linear-gradient(to right, hsl(${rgbEdit.hue},0%,100%), hsl(${rgbEdit.hue},100%,50%)) !important; --left-track-color: #0000 !important; --colored-toggles-main-color: #0000 !important; }
-          .AyaneoRgbBrightness .${gamepadSliderClasses.SliderTrack} { background: linear-gradient(to right, #000, hsl(${rgbEdit.hue},${rgbEdit.saturation}%,50%)) !important; --left-track-color: #0000 !important; --colored-toggles-main-color: #0000 !important; }
+          .AyaneoRgbHue .${SLIDER_TRACK} { background: linear-gradient(to right, hsl(0,100%,50%), hsl(60,100%,50%), hsl(120,100%,50%), hsl(180,100%,50%), hsl(240,100%,50%), hsl(300,100%,50%), hsl(360,100%,50%)) !important; --left-track-color: #0000 !important; --colored-toggles-main-color: #0000 !important; }
+          .AyaneoRgbSaturation .${SLIDER_TRACK} { background: linear-gradient(to right, hsl(${rgbEdit.hue},0%,100%), hsl(${rgbEdit.hue},100%,50%)) !important; --left-track-color: #0000 !important; --colored-toggles-main-color: #0000 !important; }
+          .AyaneoRgbBrightness .${SLIDER_TRACK} { background: linear-gradient(to right, #000, hsl(${rgbEdit.hue},${rgbEdit.saturation}%,50%)) !important; --left-track-color: #0000 !important; --colored-toggles-main-color: #0000 !important; }
         `}</style>
       </>}
     </PanelSection>}
