@@ -6,6 +6,7 @@
     "url": "git+https://github.com/Rayekkk/Ayaneo3Companion.git"
   },
   "description": "TDP, fan curves, vibration, lighting, extra buttons, Magic Modules, charging bypass, speaker tuning and OLED/HDR support for AYANEO 3.",
+  "author": "Rayek",
   "license": "BSD-3-Clause",
   "type": "module",
   "scripts": {
