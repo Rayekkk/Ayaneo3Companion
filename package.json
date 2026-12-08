@@ -5,7 +5,7 @@
     "type": "git",
     "url": "git+https://github.com/Rayekkk/Ayaneo3Companion.git"
   },
-  "description": "AYANEO 3 hardware controls for Decky Loader",
+  "description": "TDP, fan curves, vibration, lighting, extra buttons, Magic Modules, charging bypass, speaker tuning and OLED/HDR support for AYANEO 3.",
   "license": "BSD-3-Clause",
   "type": "module",
   "scripts": {

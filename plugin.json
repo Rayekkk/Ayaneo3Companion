@@ -8,7 +8,7 @@
   "version": "1.4.0",
   "publish": {
     "tags": ["utilities", "hardware", "performance"],
-    "description": "TDP, fan, smart-amp audio, battery, controller and OLED support for AYANEO 3.",
+    "description": "TDP, fan curves, vibration, lighting, extra buttons, Magic Modules, charging bypass, speaker tuning and OLED/HDR support for AYANEO 3.",
     "image": "https://raw.githubusercontent.com/Rayekkk/Ayaneo3Companion/main/Ayaneo3Companion.png"
   }
 }
