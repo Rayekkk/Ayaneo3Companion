@@ -14,6 +14,10 @@ const state = {
 };
 const find = (tree, predicate) => all(tree).find(predicate);
 
+// A hardware page is named by the L1/R1 bar, About by its header.
+const shows = (tree, title) => title === 'About' ? !!find(tree, n => n.props?.title === title && n.props?.back)
+  : !!find(tree, n => n.props?.tabs?.some(tab => tab.id === n.props.active && tab.title === title));
+
 const panel = () => {
   let intersecting = true;
   const shell = { observed: null, onBack: undefined, dialogs: [] };
@@ -29,6 +33,7 @@ const panel = () => {
       get_settings: { ok: true, state: { enabled: true, running: { spl: 15, sppt: 25, fppt: 30, preset: 'balanced', game: false } } },
       get_battery_status: { ok: true, state: { available: true, percent: 80, status: 'Discharging', seconds_to_full: null, power_w: 8, source: 'none' } } },
     modules: {
+      './tabs': { BumperTabs: 'BumperTabs' },
       './about': { AboutPage: 'AboutPage', UpdateSection: 'UpdateSection', INSTALL_HINT: '', UpdateController: class { dispose() {} } },
       './tdp': { TdpPage: 'TdpPage', startTdpWatcher() {}, stopTdpWatcher() {} },
       './device_pages': new Proxy({}, { get: (_, key) => key }),
@@ -66,7 +71,7 @@ test('pages survive overlays, B goes back with the focus on the row, polling fol
       h.hide(); h.render();
       assert.ok(!polling(), 'hidden QAM does not poll');
       h.show();
-      assert.ok(find(h.render(), n => n.props?.title === title && n.props?.back === 'All Controls'),
+      assert.ok(shows(h.render(), title),
         `${title} stays open after a dropdown, confirmation or QAM reopening`);
     }
     assert.equal(typeof shell.onBack, 'function', `B on ${title} goes back one page`);
@@ -108,4 +113,28 @@ test('leaving a page with unsaved changes asks "Discard changes?" first; Cancel 
     assert.equal(shell.dialogs.length, 0);
     assert.ok(find(h.render(), n => n.props?.title === title && n.props?.onOpen));
   }
+});
+
+test('L1/R1 walk the hardware pages in menu order; unsaved edits ask first, as for B', async () => {
+  const { h, shell } = panel();
+  h.render(); await settle(); h.render(); await settle();
+  find(h.render(), n => n.props?.title === 'TDP' && n.props?.onOpen).props.onOpen();
+  const bar = () => find(h.render(), n => n.props?.tabs).props;
+  assert.deepEqual(Array.from(bar().tabs, tab => tab.id),
+    ['tdp', 'fan', 'vibration', 'rgb', 'buttons', 'modules', 'battery', 'audio', 'screen'], 'About is outside');
+  bar().onSelect('screen');
+  assert.equal(bar().active, 'screen');
+  bar().onSelect('fan');
+  find(h.render(), n => n.type === 'FanPage').props.guardLeave(() => 'Lost.');
+  bar().onSelect('vibration');
+  assert.equal(bar().active, 'fan', 'unsaved edits keep the page');
+  const [question, , , onOK] = shell.dialogs.pop();
+  assert.equal(question, 'Discard changes?');
+  find(h.render(), n => n.type === 'FanPage').props.guardLeave(null);  // the real page does this as it unmounts
+  onOK();
+  assert.equal(bar().active, 'vibration', 'Discard goes where the bumper pointed');
+  bar().onSelect('fan');
+  shell.onBack();
+  assert.equal(find(h.render(), n => n.props?.title === 'Fan Control' && n.props?.onOpen).props.focus, true,
+    'back lands on the row of the page reached with a bumper');
 });

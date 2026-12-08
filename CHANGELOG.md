@@ -6,6 +6,8 @@ All notable changes to AYANEO 3 Companion, newest first.
 
 ### ✨ Added
 
+- **Navigation:** L1 and R1 switch between hardware pages, with a bar naming the current page and its neighbours.
+  The menu and **B** work as before.
 - **Updates:** a new version is found by itself (when Decky starts, then once a day) and shown in a green banner at
   the top of the plugin.
 - **Updates:** Decky's own update badge and **Update** button appear for the plugin, whichever store is selected.

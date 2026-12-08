@@ -6,6 +6,7 @@ import { callable, definePlugin, useQuickAccessVisible } from "@decky/api";
 import { DropdownItem, Field, PanelSection, PanelSectionRow, Spinner, staticClasses, ToggleField } from "@decky/ui";
 import { FC, useCallback, useEffect, useRef, useState } from "react";
 import { confirmAction, infoRow, notify, PageHeader, PageShell, SectionLink } from "./ui";
+import { BumperTabs } from "./tabs";
 import { unwrap } from "./shared";
 import { SLIDER_TRACK } from "./steamInternals";
 import { settle, type Result } from "./result";
@@ -353,13 +354,17 @@ const Content: FC = () => {
     lastOpenedSection.current = section;
     setStatus(null); setActiveSection(section);
   };
-  const leave = () => { setStatus(null); setActiveSection(null); };
-  // B and ‹ All Controls: unsaved edits are dropped only after "Discard changes?"; Cancel stays on the page.
-  const backToControls = () => {
+  // B, ‹ All Controls and L1/R1: unsaved edits are dropped only after "Discard changes?"; Cancel stays on the page.
+  const leave = (target: SectionKey | null) => {
+    const go = () => { if (target) openSection(target); else { setStatus(null); setActiveSection(null); } };
     const lost = unsaved.current?.();
-    if (!lost) { leave(); return; }
-    confirmAction("Discard changes?", lost, "Discard", leave, { destructive: true });
+    if (!lost) { go(); return; }
+    confirmAction("Discard changes?", lost, "Discard", go, { destructive: true });
   };
+  const backToControls = () => leave(null);
+  // L1/R1 walk the hardware pages; SECTION_TITLES is in menu order and About stays outside.
+  const ring = (Object.keys(SECTION_TITLES) as SectionKey[]).filter(id => id !== "about")
+    .map(id => ({ id, title: SECTION_TITLES[id], icon: sectionIcons[id] }));
   const focusSection = lastOpenedSection.current;
   // One status read serves every row: an older confirmed state says how old it is.
   const staleNote = stateReadError && lastReadAt.current !== null
@@ -405,8 +410,9 @@ const Content: FC = () => {
     </PanelSection>
   </PageShell>;
 
-  return <PageShell rootRef={panelRef} onBack={backToControls}>
-    <PageHeader title={SECTION_TITLES[activeSection]} back="All Controls" onBack={backToControls} focus={visible} />
+  return <PageShell rootRef={panelRef} onBack={backToControls}><BumperTabs tabs={ring} active={activeSection} onSelect={id => leave(id)}>
+    <PageHeader key={activeSection} title={activeSection === "about" ? SECTION_TITLES.about : undefined}
+      back="All Controls" onBack={backToControls} focus={visible} />
     {readFailure}
 
     {activeSection === "tdp" && <TdpPage visible={onScreen} guardLeave={guardLeave} />}
@@ -474,7 +480,7 @@ const Content: FC = () => {
       updates={updates ?? undefined} home={homeDir} install={INSTALL} />}
 
     {status && activeSection !== "tdp" && <PanelSection title="Status"><PanelSectionRow><Field focusable label={status.startsWith("Error:") ? "Action failed" : "Done"} description={status.replace(/^Error:\s*/, "")} /></PanelSectionRow></PanelSection>}
-  </PageShell>;
+  </BumperTabs></PageShell>;
 };
 
 const Icon: FC = () => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" style={{ width: "1em", height: "1em" }}><path d="M7 8h10a5 5 0 0 1 4.7 6.7l-1.1 3.1a2 2 0 0 1-3.3.8L15 16H9l-2.3 2.6a2 2 0 0 1-3.3-.8l-1.1-3.1A5 5 0 0 1 7 8Z"/><circle cx="8" cy="12" r="2"/><circle cx="16" cy="12" r="2"/></svg>;
