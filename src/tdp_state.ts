@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// Copyright (c) 2026 Rayekkk
+// Copyright (c) 2026 Rayek
 // State, effects and shared operations of the TDP page (tdp.tsx); tdp_sections.tsx renders from them.
 
 import { addEventListener, removeEventListener, useQuickAccessVisible } from "@decky/api";

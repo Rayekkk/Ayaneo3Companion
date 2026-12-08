@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
-# Copyright (c) 2026 Rayekkk
+# Copyright (c) 2026 Rayek
 
 """AYANEO 3 embedded controller: charging, battery status, controller power and module presence."""
 

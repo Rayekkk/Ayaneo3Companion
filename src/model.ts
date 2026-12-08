@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// Copyright (c) 2026 Rayekkk
+// Copyright (c) 2026 Rayek
 
 export type Vibration = "off" | "low" | "medium" | "high";
 export type RgbMode = "off" | "solid" | "pulse" | "rainbow";

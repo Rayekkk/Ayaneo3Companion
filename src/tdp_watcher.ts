@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// Copyright (c) 2026 Rayekkk
+// Copyright (c) 2026 Rayek
 // The foreground game, reported to the backend for the whole session (started at plugin load).
 
 import { runningApp, unwrap, watchRunningApp, type RunningApp } from "./shared";

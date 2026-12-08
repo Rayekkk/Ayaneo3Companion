@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
-# Copyright (c) 2026 Rayekkk
+# Copyright (c) 2026 Rayek
 
 """AYANEO 3 controller: vendor HID protocol, Magic Modules, rear buttons, RGB and force feedback."""
 

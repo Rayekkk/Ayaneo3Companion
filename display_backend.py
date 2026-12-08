@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
-# Copyright (c) 2026 Rayekkk
+# Copyright (c) 2026 Rayek
 
 """AYANEO 3 OLED display: the managed gamescope definition and the published EDID's HDR peak.
 

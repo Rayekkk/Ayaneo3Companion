@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// Copyright (c) 2026 Rayekkk
+// Copyright (c) 2026 Rayek
 // Colour conversion and the slider of the Lighting page (index.tsx).
 
 import { SliderField } from "@decky/ui";

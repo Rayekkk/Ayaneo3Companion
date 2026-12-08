@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
-# Copyright (c) 2026 Rayekkk
+# Copyright (c) 2026 Rayek
 
 """InputPlumber aya7 capability-map extension that exposes LC, RC, LC1 and RC1 as four separate buttons."""
 

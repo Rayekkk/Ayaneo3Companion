@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
-# Copyright (c) 2026 Rayekkk
+# Copyright (c) 2026 Rayek
 
 """AYANEO 3 smart amplifiers: CS35L41 tuning aliases, DSP reloads and EFI speaker calibration."""
 

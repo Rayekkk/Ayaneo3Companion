@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// Copyright (c) 2026 Rayekkk
+// Copyright (c) 2026 Rayek
 // Backend calls, toasts, shared helpers and live readings of the TDP page (tdp.tsx).
 
 import { addEventListener, callable, removeEventListener, useQuickAccessVisible } from "@decky/api";

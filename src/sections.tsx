@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// Copyright (c) 2026 Rayekkk
+// Copyright (c) 2026 Rayek
 // The overview's sections (keys, titles, icons) and the stacked action row of the device pages.
 
 import { ButtonItem, gamepadDialogClasses, PanelSectionRow } from "@decky/ui";

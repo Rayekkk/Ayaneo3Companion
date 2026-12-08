@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// Copyright (c) 2026 Rayekkk
+// Copyright (c) 2026 Rayek
 // The controller's write queue (vibration, lighting, FF Gain): edits merge into one patch sent after a short delay,
 // one drain at a time; closing the menu sends what is pending at once.
 

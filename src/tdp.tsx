@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// Copyright (c) 2026 Rayekkk
+// Copyright (c) 2026 Rayek
 // TDP Control page adapted from LegionGo2Companion (https://github.com/Rayekkk/LeGoTDP):
 // RyzenAdj is the only writer on the AYANEO 3, so there is no Extras range and no battery preset table.
 

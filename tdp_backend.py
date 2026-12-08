@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
-# Copyright (c) 2026 Rayekkk
+# Copyright (c) 2026 Rayek
 # TDP Control adapted from LegionGo2Companion (https://github.com/Rayekkk/LeGoTDP).
 
 """AYANEO 3 TDP Control: SPL/SPPT/FPPT through RyzenAdj, CPU Boost, EPP and game profiles.
