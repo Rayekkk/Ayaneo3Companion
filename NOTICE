@@ -21,7 +21,7 @@ verifies its pinned SHA-256 digest. The file is not included in this package:
 The compiled frontend includes the following third-party component. Its license
 text and complete source are distributed in third_party/decky-api:
 
-  Decky Loader API 1.1.3
+  Decky Loader API 1.2.0
   Copyright its contributors
   LGPL-2.1
   https://github.com/SteamDeckHomebrew/loader-api
