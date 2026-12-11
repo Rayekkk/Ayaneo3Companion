@@ -37,6 +37,7 @@
       "package.json",
       "package-lock.json",
       "README.md",
+      "docs/GUIDE.md",
       "CHANGELOG.md",
       "LICENSE",
       "NOTICE",
