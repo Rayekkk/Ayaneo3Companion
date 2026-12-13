@@ -11,7 +11,7 @@
 
 **Hardware controls for the AYANEO 3, in the Steam overlay.** Nine modules for power, cooling, controller, Magic Modules, charging, speakers and the OLED screen. Settings come back after startup, sleep and charger changes, also while the menu is closed.
 
-[Features](#features) · [Requirements](#requirements) · [Installation](#installation) · [Quick start](#quick-start) · [Common problems](#common-problems) · **[Full guide](docs/GUIDE.md)**
+[Features](#features) · [Requirements](#requirements) · [Compatibility](#compatibility) · [Installation](#installation) · [Quick start](#quick-start) · [Common problems](#common-problems) · [Documentation](#documentation)
 
 </div>
 
@@ -34,17 +34,23 @@
 
 ## Features
 
-- **[TDP](docs/GUIDE.md#tdp):** power presets or your own limits, CPU Boost and energy preference, per game and per charger.
-- **[Fan Control](docs/GUIDE.md#fan-control):** your own 8-point fan curve, with the measured speed and temperature.
-- **[Magic Modules](docs/GUIDE.md#magic-modules):** see what is attached, eject either side and reset the controller.
-- **[Key binding](docs/GUIDE.md#key-binding):** LC, RC, LC1 and RC1 as four separate buttons, and TM Guard against accidental TM presses.
-- **[Lighting](docs/GUIDE.md#lighting):** effect, color and brightness of the stick lights.
-- **[Vibration](docs/GUIDE.md#vibration):** controller strength, and how strongly games vibrate.
-- **[Battery](docs/GUIDE.md#battery):** run from the charger without charging the battery.
-- **[Audio](docs/GUIDE.md#audio):** AYANEO's own speaker tuning, and speaker calibration.
-- **[OLED display](docs/GUIDE.md#oled-display):** colors, HDR and 60/90/120/144 Hz, and the HDR brightness that games read.
+| Module | What you can do |
+|---|---|
+| **[TDP](docs/GUIDE.md#tdp)** | Choose a power preset or your own limits, set CPU Boost and CPU energy preference, and give games their own settings, also separately on battery and charger |
+| **[Fan Control](docs/GUIDE.md#fan-control)** | Draw your own 8-point fan curve with touch or controller, and see the APU temperature and measured fan speed |
+| **[Vibration](docs/GUIDE.md#vibration)** | Set the controller's vibration strength and scale how strongly games vibrate |
+| **[Lighting](docs/GUIDE.md#lighting)** | Set the stick-light effect, color and brightness |
+| **[Key binding](docs/GUIDE.md#key-binding)** | Use LC, RC, LC1 and RC1 as four separate buttons, and let **TM Guard** undo an accidental TM press |
+| **[Magic Modules](docs/GUIDE.md#magic-modules)** | See which modules are attached, eject either side and reset the controller |
+| **[Battery](docs/GUIDE.md#battery)** | Power the console from the charger without charging the battery |
+| **[Audio](docs/GUIDE.md#audio)** | Load AYANEO's own speaker tuning and recalibrate the speakers |
+| **[OLED display](docs/GUIDE.md#oled-display)** | Install the OLED definition (colors, HDR, 60/90/120/144 Hz) and fix the HDR brightness that games read |
 
-If Fan Control hits an error, it gives the fan back to the console's automatic curve.
+Settings come back after startup, sleep and charger changes, also while the menu is closed.
+
+**Safety:** if Fan Control hits an error, or the plugin unloads or the console goes to sleep, the fan returns to the
+console's automatic curve. On battery the power limits written stay at or below 30/35/40 W, and every hardware write is
+read back. Uninstalling turns charge bypass off and hands the fan, CPU settings, lighting and vibration back.
 
 ## Requirements
 
@@ -56,6 +62,28 @@ If Fan Control hits an error, it gives the fan back to the console's automatic c
 | **Extra packages** | None. TDP downloads the verified `ryzenadj` helper once |
 
 Not checked yet: Bazzite. One owner reports that it works there, [except Magic Modules detection](docs/GUIDE.md#what-was-tested).
+
+## Compatibility
+
+| Feature | SteamOS | Bazzite |
+|---|:---:|:---:|
+| TDP, CPU Boost & EPP | ✅ | ⚠️ |
+| Fan Control | ✅ ¹ | ⚠️ ¹ |
+| Vibration & lighting | ✅ | ⚠️ |
+| Key binding & TM Guard | ✅ | ⚠️ |
+| Magic Modules | ✅ | ❌ ² |
+| Battery (bypass charging) | ✅ | ⚠️ |
+| Audio | ✅ | ⚠️ |
+| OLED display | ✅ | ⚠️ |
+
+✅ supported · ⚠️ beta, not tested there · ➖ not needed there · ❌ not supported yet
+
+¹ Needs the kernel's `ayaneo-ec` fan interface: SteamOS 3.10 or newer. Everything else was tested on SteamOS 3.9.5.
+² Detection stays on "detecting…" on Bazzite 44 ([issue #3](https://github.com/Rayekkk/Ayaneo3Companion/issues/3)).
+
+Both processor variants (Ryzen 7 8840U and Ryzen AI 9 HX 370) were tested.
+
+Every condition, model and check: [What was tested in the guide](docs/GUIDE.md#what-was-tested).
 
 ## Installation
 
@@ -103,6 +131,17 @@ Plugins from the official store stay installed, but get no update offers while t
 | The controller stays off after Eject | Insert both modules fully, or use **Reset Magic Modules** |
 
 More answers are in the [full guide](docs/GUIDE.md#troubleshooting). Still stuck? [Open an issue](https://github.com/Rayekkk/Ayaneo3Companion/issues) with your processor variant, SteamOS version and plugin version.
+
+## Documentation
+
+- [Guide](docs/GUIDE.md): every module and option, [troubleshooting](docs/GUIDE.md#troubleshooting) and
+  [what was tested](docs/GUIDE.md#what-was-tested)
+- [Installing without the Quick Access button](docs/GUIDE.md#installing-without-the-quick-access-button): the
+  `bootstrap.sh` installer for a fresh system
+- [Updates](docs/GUIDE.md#updates) and [uninstalling](docs/GUIDE.md#uninstalling): what is checked, what is handed back
+  and what stays on the disk
+- [How it works](docs/GUIDE.md#how-it-works): which system interface each module uses, and the [changelog](CHANGELOG.md)
+- [Building from source](docs/GUIDE.md#development)
 
 ## AI disclosure
 
