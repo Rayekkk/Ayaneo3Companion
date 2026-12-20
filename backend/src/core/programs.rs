@@ -3,6 +3,7 @@
 
 //! Other programs, with a time limit and the system's libraries (`dk::process::run`). A test answers in their place.
 
+use std::process::Stdio;
 use std::time::Duration;
 
 use dk::Error;
@@ -14,6 +15,41 @@ use std::sync::{Arc, Mutex};
 /// Runs programs; clones are the same.
 #[derive(Clone, Default)]
 pub struct Programs(#[cfg(test)] Option<Arc<Mutex<Fake>>>);
+
+/// A program that runs beside the work that started it ([`Programs::start`]); it ends with this value, and with the
+/// plugin.
+pub enum Started {
+    /// The system's.
+    Real(tokio::process::Child),
+    /// A test's: whether it has ended by itself, and where its stop is written down.
+    #[cfg(test)]
+    Fake(bool, Programs),
+}
+
+impl Started {
+    /// Whether it has ended by itself.
+    pub fn ended(&mut self) -> bool {
+        match self {
+            Self::Real(child) => !matches!(child.try_wait(), Ok(None)),
+            #[cfg(test)]
+            Self::Fake(ended, _) => *ended,
+        }
+    }
+
+    /// End it and wait until it has (2 s at most).
+    pub async fn stop(self) {
+        match self {
+            Self::Real(mut child) => {
+                let _ = tokio::time::timeout(Duration::from_secs(2), child.kill()).await;
+            }
+            #[cfg(test)]
+            Self::Fake(_, programs) => {
+                let fake = programs.0.expect("a fake");
+                fake.lock().unwrap().ran.push("(stopped)".into());
+            }
+        }
+    }
+}
 
 /// What a test answers to a command line and its stdin.
 #[cfg(test)]
@@ -52,6 +88,30 @@ impl Programs {
         }
         dk::process::run(argv, limit, options).await
     }
+
+    /// Start `argv` (on the event loop), without its output, and leave it running. A test that answers a failing exit
+    /// code has a program that ended at once.
+    pub fn start(&self, argv: &[&str]) -> Result<Started, Error> {
+        #[cfg(test)]
+        if let Some(fake) = &self.0 {
+            let argv: Vec<String> = argv.iter().map(|arg| arg.to_string()).collect();
+            let mut fake = fake.lock().unwrap();
+            fake.ran.push(argv.join(" "));
+            let output = (fake.answer)(&argv, &[])?;
+            return Ok(Started::Fake(output.returncode != 0, self.clone()));
+        }
+        let mut command = tokio::process::Command::new(argv[0]);
+        command
+            .args(&argv[1..])
+            .env_clear()
+            .envs(dk::process::system_env(&[("LC_ALL", "C.UTF-8")]))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .kill_on_drop(true);
+        dk::sys::die_with_plugin(&mut command);
+        Ok(Started::Real(command.spawn()?))
+    }
 }
 
 #[cfg(test)]
@@ -88,4 +148,31 @@ pub fn ended(code: i32, stdout: &str) -> Result<Output, Error> {
         stdout: stdout.into(),
         stderr: vec![],
     })
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+    use crate::core::testing::{Scratch, in_use};
+
+    #[test]
+    fn a_started_program_runs_until_its_stop_and_one_that_ended_says_so() {
+        let mut runtime = tokio::runtime::Builder::new_current_thread();
+        runtime.enable_all().build().unwrap().block_on(async {
+            let root = Scratch::new();
+            let pipe = root.0.join("pipe");
+            nix::unistd::mkfifo(&pipe, nix::sys::stat::Mode::S_IRWXU).unwrap();
+            let programs = Programs::system();
+            // nobody writes to the pipe, so it would read forever
+            let mut reads = programs.start(&["cat", pipe.to_str().unwrap()]).unwrap();
+            assert!(!reads.ended());
+            reads.stop().await;
+            assert!(!in_use(&pipe));
+            let mut short = programs.start(&["true"]).unwrap();
+            while !short.ended() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            assert!(programs.start(&["no such program"]).is_err());
+        });
+    }
 }
