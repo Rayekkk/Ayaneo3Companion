@@ -52,13 +52,16 @@ pub struct Plumber(Option<PathBuf>);
 #[derive(Default)]
 pub struct Pending(Option<Option<String>>);
 
+#[cfg(test)]
+type HideHook = Arc<dyn Fn(bool) + Send + Sync>;
+
 /// One change of the TM Guard rule at a time.
 #[derive(Default)]
 pub struct Hide {
     one: Mutex<()>,
     closed: AtomicBool,
     #[cfg(test)]
-    hook: Mutex<Option<Arc<dyn Fn(bool) + Send + Sync>>>,
+    hook: Mutex<Option<HideHook>>,
 }
 
 impl Hide {

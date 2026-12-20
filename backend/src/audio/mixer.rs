@@ -115,9 +115,7 @@ pub async fn protected(op: &Op, card: u32) -> bool {
 /// their firmware across a restart of the plugin, so the hardware is asked instead of trusting an earlier process.
 /// `None`: the profile could not be read, so it may be the calibration firmware.
 pub async fn calibration_loaded(op: &Op) -> Option<bool> {
-    let Some(card) = card(op).await else {
-        return None;
-    };
+    let card = card(op).await?;
     let mut unknown = false;
     for amplifier in AMPLIFIERS {
         let name = control(amplifier, "Type");
