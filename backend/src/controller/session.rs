@@ -148,6 +148,7 @@ pub struct Desk {
     memory: Mutex<Memory>,
     plumber: Mutex<super::hide::Plumber>,
     pending: Mutex<super::hide::Pending>,
+    hide: super::hide::Hide,
 }
 
 impl Desk {
@@ -158,7 +159,13 @@ impl Desk {
             memory: Mutex::default(),
             plumber: Mutex::default(),
             pending: Mutex::default(),
+            hide: super::hide::Hide::default(),
         }
+    }
+
+    /// One change of the TM Guard rule at a time.
+    pub fn hide(&self) -> &super::hide::Hide {
+        &self.hide
     }
 
     /// Where InputPlumber runs.

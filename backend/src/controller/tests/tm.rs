@@ -474,6 +474,51 @@ fn a_failed_udev_reload_or_trigger_is_tried_again_until_it_works() {
     });
 }
 
+/// A hide still in its thread when the module unloads must not write the rule after cleanup removed it.
+#[test]
+fn a_hide_still_in_a_thread_cannot_bring_the_tm_rule_back_after_unload() {
+    use crate::controller::hide::{RULE, hide};
+    run(async {
+        let console = chosen();
+        let desk = console.controller.desk.clone();
+        let rule = || std::fs::read_to_string(console.path(RULE)).ok();
+        hide(&console.op(Kind::Work), &desk).await;
+        assert!(rule().is_some(), "the rule is there while TM Guard is on");
+        let (paused, was_paused) = tokio::sync::oneshot::channel();
+        let (release, wait) = std::sync::mpsc::channel::<()>();
+        let paused = std::sync::Mutex::new(Some(paused));
+        let wait = std::sync::Mutex::new(wait);
+        desk.hide().hook(move |cleanup| {
+            if !cleanup {
+                paused.lock().unwrap().take().unwrap().send(()).unwrap();
+                wait.lock().unwrap().recv().unwrap();
+            }
+        });
+        let work = console.op(Kind::Work);
+        let task = tokio::task::spawn_local(async move {
+            hide(&work, &desk).await;
+        });
+        was_paused.await.unwrap();
+        console
+            .controller
+            .unload(console.op(Kind::Cleanup))
+            .await
+            .unwrap();
+        assert!(rule().is_none(), "unload removed the rule");
+        release.send(()).unwrap();
+        task.await.unwrap();
+        console
+            .env
+            .shared
+            .drain(crate::core::Name::Controller)
+            .await;
+        assert!(
+            rule().is_none(),
+            "the hide still in its thread brought the rule back after unload"
+        );
+    });
+}
+
 #[test]
 fn an_arrow_that_the_command_left_latched_costs_the_power_cycle_at_the_next_look() {
     let console = chosen();

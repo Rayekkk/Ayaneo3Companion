@@ -126,8 +126,7 @@ pub async fn watch(op: Op, desk: Arc<Desk>, restart: bool) -> Result<(), Error> 
         // InputPlumber may stop or start meanwhile
         if looked.elapsed() >= PLUMBER {
             looked = tokio::time::Instant::now();
-            let guard = desk.state().guard;
-            super::hide::hide(&op, &desk, guard).await;
+            super::hide::hide(&op, &desk).await;
         }
         slept |= clock.resumed();
         let (desk, woke) = (desk.clone(), slept);

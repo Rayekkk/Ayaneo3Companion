@@ -149,8 +149,7 @@ impl Module for Controller {
                 false
             });
             prepare(&op).await;
-            let guard = self.desk.state().guard;
-            hide(&op, &self.desk, guard).await;
+            hide(&op, &self.desk).await;
             self.look(op.clone()).await?;
             op.check()?;
             let desk = self.desk.clone();
@@ -202,7 +201,7 @@ impl Module for Controller {
                     let on = boolean(&args)?;
                     let change = move |op: &Op, desk: &Desk| calls::set_guard(op, desk, on);
                     self.change(op, change).await?;
-                    hide(op, &self.desk, on).await;
+                    hide(op, &self.desk).await;
                 }
                 _ => return Err(not_implemented(rpc)),
             }
@@ -220,13 +219,14 @@ impl Module for Controller {
 
     fn unload(&self, op: Op) -> Fut<'_, ()> {
         Box::pin(async move {
+            self.desk.hide().close();
             if let Some(monitor) = self.monitor.take() {
                 monitor.stop().await;
             }
             match device::supported(&op.env.root) {
                 true => {
                     let powered = self.change(&op, calls::give_power).await;
-                    hide(&op, &self.desk, false).await;
+                    hide(&op, &self.desk).await;
                     powered
                 }
                 false => Ok(()),

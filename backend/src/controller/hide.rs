@@ -12,7 +12,8 @@
 //! next start, and is there only while TM Guard is on: a TM mode chosen on purpose needs its gamepad.
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use dk::Error;
@@ -51,6 +52,43 @@ pub struct Plumber(Option<PathBuf>);
 #[derive(Default)]
 pub struct Pending(Option<Option<String>>);
 
+/// One change of the TM Guard rule at a time.
+#[derive(Default)]
+pub struct Hide {
+    one: Mutex<()>,
+    closed: AtomicBool,
+    #[cfg(test)]
+    hook: Mutex<Option<Arc<dyn Fn(bool) + Send + Sync>>>,
+}
+
+impl Hide {
+    fn enter(&self) -> MutexGuard<'_, ()> {
+        self.one.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// No work writes the rule again; cleanup removes it.
+    pub fn close(&self) {
+        self.closed.store(true, Ordering::SeqCst);
+    }
+
+    fn closed(&self) -> bool {
+        self.closed.load(Ordering::SeqCst)
+    }
+
+    #[cfg(test)]
+    pub fn hook(&self, hook: impl Fn(bool) + Send + Sync + 'static) {
+        *self.hook.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(hook));
+    }
+
+    #[cfg(test)]
+    fn run_hook(&self, cleanup: bool) {
+        let hook = self.hook.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some(hook) = hook {
+            hook(cleanup);
+        }
+    }
+}
+
 impl Pending {
     fn is(&self, wanted: &Option<String>) -> bool {
         self.0.as_ref() == Some(wanted)
@@ -81,17 +119,25 @@ impl Plumber {
 
 /// Have the rule that fits TM Guard and InputPlumber now. Only for comfort: a failure is logged and tried again on the
 /// next call; a rule that is already in place is not loaded again.
-pub async fn hide(op: &Op, desk: &Arc<Desk>, guard: bool) {
-    if let Err(error) = change(op, desk.clone(), guard).await {
+pub async fn hide(op: &Op, desk: &Arc<Desk>) {
+    if let Err(error) = change(op, desk.clone()).await {
         let event = op.event("tm_gamepad_rule_failed").warning();
         event.error(&error).log();
     }
 }
 
-async fn change(op: &Op, desk: Arc<Desk>, guard: bool) -> Result<(), Error> {
+async fn change(op: &Op, desk: Arc<Desk>) -> Result<(), Error> {
     let shared = desk.clone();
     let changed = op.blocking(move |op| {
         op.require("TM Guard")?;
+        #[cfg(test)]
+        shared.hide().run_hook(op.cleanup());
+        let hide = shared.hide();
+        let _one = hide.enter();
+        if op.stopped() || (hide.closed() && !op.cleanup()) {
+            return Ok((None, false));
+        }
+        let guard = !hide.closed() && shared.state().guard;
         let running = guard && shared.plumber().running(&op.env.root);
         let wanted = guard.then(|| text(running));
         let path = op.env.root.path(RULE);
