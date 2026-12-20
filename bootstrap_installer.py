@@ -1,4 +1,5 @@
-# SPDX-License-Identifier: BSD-3-Clause
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 """Offline installer: validate, stage, swap and recover the complete deployment."""
 import argparse
 from contextlib import contextmanager
@@ -10,6 +11,7 @@ from pathlib import Path
 import shlex
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -18,17 +20,18 @@ import zipfile
 
 ARCHIVE_ROOT = "Ayaneo3Companion"
 MAX_DOWNLOAD = 32 * 1024 * 1024
-# The ZIP check is the plugin updater's (dk_update) and the modules it imports.
-VALIDATOR = ("dk_update.py", "dk_net.py", "dk_fs.py", "dk_process.py")
-# Every file the plugin needs to start, so neither the installer nor the updater installs a broken release.
+# Every file the plugin needs to start, so the installer never installs a broken release. The .py files other than
+# main.py are stubs older updaters ask for by name; the program is bin/backend-x86_64.
 REQUIRED = (
-    "main.py", "plugin.json", "package.json", "dist/index.js", *VALIDATOR, "dk_rpc.py",
+    "main.py", "plugin.json", "package.json", "dist/index.js", "bin/backend-x86_64",
     "safe_settings.py", "quality_runtime.py", "lego_updater.py", "fan_backend.py", "fan_sleep.py", "fan_guardian.py",
     "fan_hwmon.py", "fan_policy.py", "active_app.py", "tdp_backend.py", "display_script_io.py", "module_runtime.py",
     "diagnostics.py", "system_process.py", "input_backend.py", "display_backend.py", "audio_backend.py",
     "controller_backend.py", "ec_backend.py", "companion_common.py",
     "assets/ayaneo.ayaneo3.oled.lua", "assets/ayaneo3-companion.yaml",
 )
+MAX_MEMBERS = 1024
+MAX_EXPANDED = 128 * 1024 * 1024
 _VERSION = re.compile(r"(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})")
 
 LOADER = "plugin_loader.service"
@@ -191,33 +194,86 @@ def _deployment_lock(root, timeout=LOCK_TIMEOUT_SECONDS):
         raise RuntimeError("Safe deployment locking is unavailable on this platform")
 
 
-def _validator(archive):
-    """dk_update, from beside this file or else from the same ZIP: a bootstrap.sh of 1.2/1.3 extracts only this
-    installer and lego_updater.py into its private folder."""
-    here = Path(__file__).resolve().parent
-    if not all((here / name).is_file() for name in VALIDATOR):
-        with zipfile.ZipFile(archive) as payload:
-            for name in VALIDATOR:
-                entry = payload.getinfo(f"{ARCHIVE_ROOT}/{name}")
-                if entry.is_dir() or not 0 < entry.file_size <= 1024 * 1024:
-                    raise ValueError(f"Invalid installer file: {name}")
-                (here / name).write_bytes(payload.read(entry))
-    if str(here) not in sys.path:
-        sys.path.insert(0, str(here))
-    import dk_update
-    return dk_update
+def _no_duplicates(pairs):
+    keys = [key for key, _ in pairs]
+    if len(set(keys)) != len(keys):
+        raise ValueError("The release manifest repeats a key")
+    return dict(pairs)
 
 
-def _check(archive, data, version):
-    """ValueError unless data (the bytes about to be installed) is a complete Companion package at version."""
-    dk_update = _validator(archive)
-    updates = dk_update.Updates(repo="Rayekkk/Ayaneo3Companion", folder=ARCHIVE_ROOT,
-                                plugin_name="AYANEO 3 Companion", package_name="ayaneo3companion",
-                                flags=["root"], current="0.0.0", home="/nonexistent", required=REQUIRED)
+def _manifest(data):
+    value = json.loads(data.decode("utf-8-sig"), object_pairs_hook=_no_duplicates,
+                       parse_constant=lambda name: (_ for _ in ()).throw(ValueError("The release manifest has " + name)))
+    if not isinstance(value, dict):
+        raise ValueError("The release manifest is not an object")
+    return value
+
+
+def _check(data, version):
+    """ValueError unless data (the bytes about to be installed) is a complete, safe-to-unpack Companion package at
+    version. The same rules the in-plugin updaters of 1.1.0 to 1.3.0 and the plugin itself apply; no other file is needed."""
     try:
-        updates.validate(data, version)
-    except dk_update.UpdateError as error:
-        raise ValueError(str(error)) from error
+        with zipfile.ZipFile(io.BytesIO(data)) as payload:
+            _check_archive(payload, version)
+    except (zipfile.BadZipFile, zipfile.LargeZipFile, KeyError, EOFError, OSError, RecursionError) as error:
+        raise ValueError("The release ZIP is not a complete AYANEO 3 Companion package") from error
+
+
+def _check_archive(payload, version):
+    members = payload.infolist()
+    if not members or len(members) > MAX_MEMBERS:
+        raise ValueError("The release ZIP is empty or has too many entries")
+    seen, files, total = set(), set(), 0
+    for member in members:
+        name, mode = member.filename, member.external_attr >> 16
+        parts = name.rstrip("/").split("/")
+        if (not name or len(name) > 1024 or "\\" in name or ":" in name or member.orig_filename != name
+                or any(ord(c) < 32 or ord(c) == 127 for c in name) or any(p in ("", ".", "..") for p in parts)
+                or parts[0] != ARCHIVE_ROOT or (len(parts) == 1 and not member.is_dir())
+                or name.casefold().rstrip("/") in seen or member.flag_bits & 1
+                or (stat.S_IFMT(mode) and not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)))
+                or member.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)):
+            raise ValueError("The release ZIP contains an unsafe or unsupported entry")
+        seen.add(name.casefold().rstrip("/"))
+        if not member.is_dir():
+            files.add(name.casefold())
+        total += member.file_size
+        if total > MAX_EXPANDED:
+            raise ValueError("The release ZIP expands beyond the size limit")
+    for name in seen:
+        parts = name.split("/")
+        if any("/".join(parts[:i]) in files for i in range(1, len(parts))):
+            raise ValueError("The release ZIP contains a file and a folder of the same name")
+    for member in members:  # every byte read once: the CRC and the real size, nothing written anywhere
+        count = 0
+        with payload.open(member) as entry:
+            while chunk := entry.read(1 << 16):
+                count += len(chunk)
+                if count > member.file_size:
+                    break
+        if count != member.file_size:
+            raise ValueError("The release ZIP has an entry of the wrong size")
+    for required in REQUIRED:
+        try:
+            info = payload.getinfo(f"{ARCHIVE_ROOT}/{required}")
+        except KeyError:
+            info = None
+        if info is None or info.is_dir() or info.file_size == 0:
+            raise ValueError(f"The release ZIP is missing a required plugin file: {required}")
+    for manifest in ("plugin.json", "package.json"):
+        info = payload.getinfo(f"{ARCHIVE_ROOT}/{manifest}")
+        if info.file_size > 65536:
+            raise ValueError("The release manifest is too large")
+        value = _manifest(payload.read(info))
+        if value.get("version") != version:
+            raise ValueError("The release ZIP's version does not match the release")
+        if manifest == "plugin.json" and (value.get("name") != "AYANEO 3 Companion"
+                                          or value.get("main", "main.py") != "main.py"
+                                          or value.get("bin", "dist/index.js") != "dist/index.js"
+                                          or value.get("flags", []) != ["root"]):
+            raise ValueError("The release ZIP contains a different plugin or entry point")
+        if manifest == "package.json" and value.get("name") != "ayaneo3companion":
+            raise ValueError("The release ZIP contains a different package")
 
 
 def validate_archive(archive):
@@ -231,7 +287,7 @@ def validate_archive(archive):
     version = manifest.get("version")
     if not isinstance(version, str) or not _VERSION.fullmatch(version):
         raise ValueError("The release version must use stable X.Y.Z numbering.")
-    _check(archive, data, version)
+    _check(data, version)
     return version
 
 
@@ -295,11 +351,12 @@ def _install_locked(archive, version, root, input_root, services):
     try:
         # Validate/extract from the same file before stopping any service.
         data = Path(archive).read_bytes()  # checked and extracted from the same bytes
-        _check(archive, data, version)
+        _check(data, version)
         with zipfile.ZipFile(io.BytesIO(data)) as payload:
             payload.extractall(transaction)
         for path in stage.rglob("*"):
-            path.chmod(0o755 if path.is_dir() else 0o644)
+            # the backend program must stay executable: it is started by the shim, not imported
+            path.chmod(0o755 if path.is_dir() or path.relative_to(stage).parts[0] == "bin" else 0o644)
         stage.chmod(0o755)
         for index, path in enumerate(maps):
             backup = transaction / f"map-{index}.bak"

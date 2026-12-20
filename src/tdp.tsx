@@ -4,7 +4,7 @@
 // RyzenAdj is the only writer on the AYANEO 3, so there is no Extras range and no battery preset table.
 
 import { FC, useEffect } from "react";
-import { statusPlaceholder } from "./ui";
+import { statusPlaceholder } from "@rayek/deckykit/frontend/ui";
 import { CpuPowerControlsSection } from "./tdp_cpu";
 import { customLimitsSection, moreSection, noticeSection, powerSection } from "./tdp_sections";
 import { useTdpState } from "./tdp_state";

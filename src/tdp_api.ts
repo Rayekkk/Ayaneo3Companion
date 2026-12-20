@@ -4,8 +4,8 @@
 
 import { addEventListener, callable, removeEventListener, useQuickAccessVisible } from "@decky/api";
 import { useEffect, useState } from "react";
-import { errorText, settle, type Result } from "./result";
-import { notify } from "./ui";
+import { errorText, settle, type Result } from "@rayek/deckykit/frontend/result";
+import { notify } from "@rayek/deckykit/frontend/ui";
 import {
   fromAbsolute, resolvedPreset, simpleTuning,
   type Caps, type CapsInfo, type CpuPowerControls, type PresetTable, type RunningLimits, type TdpInfo,

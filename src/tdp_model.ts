@@ -2,7 +2,7 @@
 // TDP and CPU rules, texts and the Custom slider model of the TDP page, adapted from
 // LegionGo2Companion's desktop/native/tdp.mjs for the AYANEO 3 (RyzenAdj only, no Extras).
 
-import type { Result } from "./result";
+import type { Result } from "@rayek/deckykit/frontend/result";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 export interface Tuning { spl: number; spptOff: number; fpptOff: number }

@@ -5,7 +5,7 @@ import { PanelSection, PanelSectionRow, SliderField, Spinner, ToggleField } from
 import { FC } from "react";
 import type { BatteryStatus, State, Vibration } from "./model";
 import { StackedAction } from "./sections";
-import { infoRow } from "./ui";
+import { infoRow } from "@rayek/deckykit/frontend/ui";
 
 const titleCase = (value: string) => value ? value[0].toUpperCase() + value.slice(1) : value;
 const formatDuration = (seconds: number): string => {

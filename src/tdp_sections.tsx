@@ -4,7 +4,7 @@
 
 import { ButtonItem, DropdownItem, PanelSection, PanelSectionRow, SliderField, ToggleField } from "@decky/ui";
 import { unwrap } from "./shared";
-import { confirmAction, detailsRows, infoRow } from "./ui";
+import { confirmAction, detailsRows, infoRow } from "@rayek/deckykit/frontend/ui";
 import {
   absolute, boostRoomNote, drawText, fromAbsolute, limitsText, normalise, offsetMax, powerSummary, PRESET_LABELS,
   PRESET_ORDER, presetNote, resolvedPreset, scopeNote, simpleTuning, sourceNote, tdpNotice, withFppt, withSpl, withSppt,

@@ -1,4 +1,5 @@
-# SPDX-License-Identifier: BSD-3-Clause
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 """Exercise real directory swaps and map recovery without sudo or systemd."""
 import json
 import os
@@ -502,6 +503,53 @@ print(json.dumps({'result': result, 'calls': services.calls, 'readback': service
         self.assert_restored()
         self.assertEqual(self.install_in_other_process()["result"], "installed")
         self.assertEqual((self.target / "main.py").read_bytes(), b"new backend")
+
+    # The installer checks the ZIP itself: a bootstrap.sh of 1.2/1.3 extracts nothing but this file.
+
+    def rewrite(self, drop=(), add=None):
+        with zipfile.ZipFile(self.archive) as source:
+            files = {i.filename: source.read(i) for i in source.infolist()}
+        for name in drop:
+            files.pop(f"{ARCHIVE_ROOT}/{name}")
+        files.update({k if k.startswith("..") else f"{ARCHIVE_ROOT}/{k}": v for k, v in (add or {}).items()})
+        with zipfile.ZipFile(self.archive, "w") as archive:
+            for name, data in files.items():
+                archive.writestr(name, data)
+
+    def refused(self, text):
+        with self.assertRaises(ValueError) as caught:
+            installer.validate_archive(self.archive)
+        self.assertIn(text, str(caught.exception))
+        self.assertEqual(self.snapshot(), self.before)
+
+    def test_it_needs_no_other_python_file(self):
+        source = Path(installer.__file__).read_text(encoding="utf-8")
+        self.assertNotIn("dk_", source)
+        self.assertEqual(installer.validate_archive(self.archive), "1.2.0")
+
+    @unittest.skipIf(os.name == "nt", "file modes are POSIX")
+    def test_the_backend_program_stays_executable_and_the_rest_is_not(self):
+        self.install()
+        self.assertTrue(os.access(self.target / "bin/backend-x86_64", os.X_OK))
+        self.assertFalse(os.access(self.target / "main.py", os.X_OK))
+
+    def test_a_zip_without_the_backend_or_a_stub_is_refused(self):
+        self.rewrite(drop=["bin/backend-x86_64"])
+        self.refused("bin/backend-x86_64")
+        self.rewrite(add={"bin/backend-x86_64": b"program"}, drop=["lego_updater.py"])
+        self.refused("lego_updater.py")
+
+    def test_another_plugin_or_a_wrong_version_is_refused(self):
+        self.rewrite(add={"plugin.json": json.dumps({"name": "Other", "version": "1.2.0", "flags": ["root"]})})
+        self.refused("different plugin")
+        self.rewrite(add={"plugin.json": json.dumps({"name": "AYANEO 3 Companion", "version": "1.2.1", "flags": ["root"]})})
+        self.refused("version does not match")
+        self.rewrite(add={"plugin.json": '{"name": "AYANEO 3 Companion", "version": "1.2.0", "version": "1.2.0", "flags": ["root"]}'})
+        self.refused("repeats a key")
+
+    def test_an_entry_that_leaves_the_plugin_folder_is_refused(self):
+        self.rewrite(add={"../evil.py": b"x"})
+        self.refused("unsafe")
 
 
 class ServiceReadbackTests(unittest.TestCase):

@@ -1,27 +1,46 @@
 AYANEO 3 Companion
 Copyright (c) 2026 Rayek
 
-The AYANEO 3 vendor-HID protocol was identified using Handheld Daemon as prior
-art and independently verified against retail hardware:
+AYANEO 3 Companion is licensed under the GNU General Public License, version 3 or (at your option) any later version, see LICENSE,
+with the additional terms in ADDITIONAL-TERMS.md.
+
+The source of every release, including that of the programs in bin/, is at its tag in
+https://github.com/Rayekkk/Ayaneo3Companion. It is built with DeckyKit-RS (https://github.com/Rayekkk/DeckyKit-RS), under the same
+license, at the tag backend/Cargo.toml names. main.py is DeckyKit-RS's shim, a modified version of DeckyReloaded's
+(Copyright (c) 2026 DeckyReloaded contributors, MIT OR Apache-2.0).
+
+The AYANEO 3 vendor-HID protocol was identified using Handheld Daemon as prior art and independently verified against
+retail hardware:
 
   Handheld Daemon (HHD)
   https://github.com/hhd-dev/hhd
   Copyright its contributors, LGPL-2.1-or-later
 
-No HHD source code is distributed with this package. This implementation uses
-only the observed wire-format facts required for device interoperability.
+No HHD source code is distributed with this package. This implementation uses only the observed wire-format facts
+required for device interoperability.
 
-The optional speaker recalibration downloads the AYANEO 3 calibration
-coefficient file from the HHD hardware-firmware repository at runtime and
-verifies its pinned SHA-256 digest. The file is not included in this package:
+The optional speaker recalibration downloads the AYANEO 3 calibration coefficient file from the HHD hardware-firmware
+repository at runtime and verifies its pinned SHA-256 digest. The file is not included in this package:
 
   HHD hardware firmware
   https://github.com/hhd-dev/hwfirm
 
-The compiled frontend includes the following third-party component. Its license
-text and complete source are distributed in third_party/decky-api:
+The release ZIP has the licenses of third-party code in third_party/: decky-api (the license and source of @decky/api,
+which is compiled into dist/index.js) and rust (the Rust crates, the Rust standard library and musl in bin/).
 
-  Decky Loader API 1.2.0
-  Copyright its contributors
-  LGPL-2.1
-  https://github.com/SteamDeckHomebrew/loader-api
+================================================================================
+Artwork
+================================================================================
+
+The logo, icon and banner images listed here are not covered by the GNU General Public License:
+Copyright (c) 2026 Rayek. All rights reserved.
+
+  Ayaneo3Companion.png
+  docs/banner.png
+
+You may copy and redistribute them unchanged together with unmodified versions of AYANEO 3 Companion, including builds made from
+its unmodified source, and show them to refer to AYANEO 3 Companion, for example in an article or a plugin store. A modified
+version must use its own artwork: replace these files before you distribute it. A fork on GitHub may keep them while it is
+used only to prepare changes for this repository.
+
+Screenshots may show the Steam interface and game artwork, which belong to their owners.

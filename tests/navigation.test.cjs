@@ -33,13 +33,13 @@ const panel = () => {
       get_settings: { ok: true, state: { enabled: true, running: { spl: 15, sppt: 25, fppt: 30, preset: 'balanced', game: false } } },
       get_battery_status: { ok: true, state: { available: true, percent: 80, status: 'Discharging', seconds_to_full: null, power_w: 8, source: 'none' } } },
     modules: {
-      './tabs': { BumperTabs: 'BumperTabs' },
-      './about': { AboutPage: 'AboutPage', UpdateSection: 'UpdateSection', INSTALL_HINT: '', UpdateController: class { dispose() {} } },
+      '@rayek/deckykit/frontend/tabs': { BumperTabs: 'BumperTabs' },
+      '@rayek/deckykit/frontend/about': { AboutPage: 'AboutPage', UpdateSection: 'UpdateSection', INSTALL_HINT: '', UpdateController: class { dispose() {} } },
       './tdp': { TdpPage: 'TdpPage', startTdpWatcher() {}, stopTdpWatcher() {} },
       './device_pages': new Proxy({}, { get: (_, key) => key }),
       './fan': { FanPage: 'FanPage', fanSummary: () => 'APU 45.0°C · 2000 RPM · Automatic', getFanState: async () => ({ supported: true }) },
       // The page shell with the element Steam would attach to its ref; it hands the test its B handler.
-      './ui': {
+      '@rayek/deckykit/frontend/ui': {
         PageShell({ children, rootRef, onBack }) { if (rootRef) rootRef.current = element; shell.onBack = onBack; return children; },
         PageHeader() {}, SectionLink() {},
         confirmAction: (...args) => { shell.dialogs.push(args); },

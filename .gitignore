@@ -41,3 +41,9 @@ venv/
 .vscode/
 .DS_Store
 Thumbs.db
+
+# Rust backend build output
+/backend/target/
+
+# Stand-in /sys trees and cases built by tests/diff/fixtures.py
+/tests/diff/fixture/

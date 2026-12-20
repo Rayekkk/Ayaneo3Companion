@@ -1,11 +1,13 @@
 {
   "name": "AYANEO 3 Companion",
   "author": "Rayek",
-  "flags": ["root"],
+  "flags": [
+    "root"
+  ],
   "api_version": 1,
   "main": "main.py",
   "bin": "dist/index.js",
-  "version": "1.5.0",
+  "version": "2.0.0",
   "publish": {
     "tags": [
       "root",
@@ -21,5 +23,11 @@
     ],
     "description": "TDP, fan curves, vibration, lighting, extra buttons, Magic Modules, charging bypass, speaker tuning and OLED/HDR support for AYANEO 3.",
     "image": "https://raw.githubusercontent.com/Rayekkk/Ayaneo3Companion/main/Ayaneo3Companion.png"
+  },
+  "decky_reloaded": {
+    "backend": {
+      "x86_64": "bin/backend-x86_64"
+    },
+    "protocol": 1
   }
 }

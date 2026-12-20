@@ -310,19 +310,21 @@ sizes and plugin identity before saving it.
 
 ## Development
 
-Requires Node.js 24 and Python 3.14.
+Requires Node.js 24, Python 3.14 (the test scripts) and the Rust toolchain in `backend/rust-toolchain.toml`; the backend is built for
+x86_64 musl.
 
 ```bash
 npm ci --ignore-scripts --no-audit --no-fund
 npm run typecheck      # frontend types
 npm run test:frontend  # frontend regression suites
-npm run test:backend   # Python backend tests
-npm run build          # compile the frontend
+npm run test:backend   # the panel's calls against the backend's (Python script)
+npm run test:rust      # fmt, clippy, tests on Windows, Linux and as root, cargo deny
+npm run build          # compile the frontend and the backend
 npm run package        # create artifacts/Ayaneo3Companion-<version>.zip
 ```
 
-Install the result through Decky's **Install plugin from ZIP**. `npm run check` runs all of it. GitHub Actions runs the backend
-tests on Linux and Windows and checks the frontend and the built ZIP. Hardware calls are
+Install the result through Decky's **Install plugin from ZIP**. `npm run check` runs all of it. GitHub Actions runs the Rust tests on Linux
+and Windows and checks the frontend and the built ZIP. Hardware calls are
 mocked, so startup, sleep, charger changes, module swaps and the controller still need testing
 on an AYANEO 3.
 

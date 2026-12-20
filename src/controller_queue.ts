@@ -5,7 +5,7 @@
 
 import { callable } from "@decky/api";
 import { useRef } from "react";
-import type { Result } from "./result";
+import type { Result } from "@rayek/deckykit/frontend/result";
 import { unwrap } from "./shared";
 import type { Controller, RgbMode, State } from "./model";
 

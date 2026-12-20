@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: BSD-3-Clause
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 set -Eeuo pipefail
 
 die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
@@ -26,12 +27,12 @@ archive="$(realpath -- "$archive")"
 [[ -f "$archive" ]] || die "archive not found: $archive"
 work_dir="$(mktemp -d --tmpdir ayaneo3-companion.XXXXXXXX)"
 trap 'rm -rf -- "$work_dir"' EXIT
-# Read only the installer and its validator into a private temporary directory.
+# Read only the installer into a private temporary directory.
 # The helper validates the whole ZIP before extracting or stopping services.
 python3 - "$archive" "$work_dir" <<'PY'
 import pathlib, stat, sys, zipfile
 with zipfile.ZipFile(sys.argv[1]) as archive:
-    for name in ("bootstrap_installer.py", "dk_update.py", "dk_net.py", "dk_fs.py", "dk_process.py"):
+    for name in ("bootstrap_installer.py",):
         key = "Ayaneo3Companion/" + name
         matches = [entry for entry in archive.infolist() if entry.filename == key]
         if len(matches) != 1:

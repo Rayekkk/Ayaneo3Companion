@@ -2,6 +2,13 @@
 
 All notable changes to AYANEO 3 Companion, newest first.
 
+## [2.0.0] - 2026-12-20
+
+### 🔧 Changed
+
+- **Plugin:** the whole backend is rewritten as a native program; settings and files of 1.x are kept.
+- **License:** the plugin is now released under GPL-3.0-or-later with additional terms.
+
 ## [1.5.0] - 2026-12-08
 
 ### ✨ Added

@@ -4,7 +4,7 @@
 
 import { addEventListener, removeEventListener, useQuickAccessVisible } from "@decky/api";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { errorText } from "./result";
+import { errorText } from "@rayek/deckykit/frontend/result";
 import { unwrap } from "./shared";
 import {
   absolute, capsState, FALLBACK_MAX, FALLBACK_MIN, fromAbsolute, PRESETS, resolvedPreset, runningNow, simpleTuning,

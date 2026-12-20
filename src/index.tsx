@@ -5,12 +5,12 @@
 import { callable, definePlugin, useQuickAccessVisible } from "@decky/api";
 import { DropdownItem, Field, PanelSection, PanelSectionRow, Spinner, staticClasses, ToggleField } from "@decky/ui";
 import { FC, useCallback, useEffect, useRef, useState } from "react";
-import { confirmAction, infoRow, notify, PageHeader, PageShell, SectionLink } from "./ui";
-import { BumperTabs } from "./tabs";
+import { confirmAction, infoRow, notify, PageHeader, PageShell, SectionLink } from "@rayek/deckykit/frontend/ui";
+import { BumperTabs } from "@rayek/deckykit/frontend/tabs";
 import { unwrap } from "./shared";
-import { SLIDER_TRACK } from "./steamInternals";
-import { settle, type Result } from "./result";
-import { AboutPage, INSTALL_HINT, UpdateController, UpdateSection, type UpdateCheck, type UpdateDownload, UpdateBanner } from "./about";
+import { SLIDER_TRACK } from "@rayek/deckykit/frontend/steamInternals";
+import { settle, type Result } from "@rayek/deckykit/frontend/result";
+import { AboutPage, INSTALL_HINT, UpdateController, UpdateSection, type UpdateCheck, type UpdateDownload, UpdateBanner } from "@rayek/deckykit/frontend/about";
 import { SECTION_TITLES, sectionIcons, type SectionKey } from "./sections";
 import { useControllerQueue } from "./controller_queue";
 import { AudioPage, BatteryPage, ButtonsPage, DisplayPage, MagicModulesPage, VibrationPage } from "./device_pages";
