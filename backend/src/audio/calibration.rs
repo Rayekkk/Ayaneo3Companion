@@ -18,7 +18,6 @@ use super::efi::{self, AMBIENT};
 use super::mixer::{Amplifiers, Playback, Profile, known_card, protected, quietly, run};
 use super::tuning::{PROGRAM, alias, ours, put};
 use crate::core::{Op, Root};
-use crate::diag::shown;
 
 const URL: &str = "https://raw.githubusercontent.com/hhd-dev/hwfirm/master/cirrus/cs35l41-dsp1-spk-cali-1f660105-spkid1.bin";
 /// The one file of that address that is used.

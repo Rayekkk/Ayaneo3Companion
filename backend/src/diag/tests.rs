@@ -77,7 +77,6 @@ fn the_fields_that_name_modules_and_times_are_written() {
         "not_applicable",
     ] {
         assert!(context.get(field).is_some(), "{field}");
-        assert!(Key::NAMES.contains(&field));
     }
 }
 

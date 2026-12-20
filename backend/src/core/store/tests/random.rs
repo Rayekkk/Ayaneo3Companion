@@ -59,16 +59,4 @@ proptest! {
             let _ = std::fs::remove_file(root.0.join(GOOD));
         }
     }
-
-    #[test]
-    fn a_journal_is_written_and_read_the_same(any in any_json()) {
-        let root = Scratch::new();
-        let diag = env(&root).diag;
-        let path = root.0.join("state/journal.json");
-        prop_assert_eq!(load_object(&path).unwrap(), None);
-        let journal = Object::from_iter([("phase".to_owned(), json!("pending")), ("any".to_owned(), any)]);
-        let strict = Replace { strict_sync: true, ..Replace::default() };
-        write_object(&diag, &path, &journal, strict).unwrap();
-        prop_assert_eq!(load_object(&path).unwrap(), Some(journal));
-    }
 }

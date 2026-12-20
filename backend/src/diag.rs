@@ -29,6 +29,7 @@ use crate::core::{Clock, Root};
 mod file;
 
 use file::Writer;
+#[cfg(test)]
 pub use file::{FILES, MAX_BYTES};
 
 /// The log folder: root's own, outside `~/homebrew`, which Decky hands to the desktop user at every start.
@@ -47,9 +48,6 @@ macro_rules! keys {
         pub enum Key { $(#[doc = $name] $key),* }
 
         impl Key {
-            /// Every field name there is (the reader accepts these).
-            pub const NAMES: &[&str] = &[$($name),*];
-
             /// Its name in the file.
             pub fn name(self) -> &'static str {
                 match self { $(Key::$key => $name),* }

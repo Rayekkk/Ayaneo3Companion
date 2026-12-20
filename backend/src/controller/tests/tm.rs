@@ -1,0 +1,227 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
+
+use super::*;
+use crate::core::testing::run;
+
+const UP: usize = 103;
+
+fn chosen() -> Console {
+    let console = Console::saved(json!({"controller": {"color": "ff0000"}}));
+    console.tick();
+    console.sent();
+    console
+}
+
+#[test]
+fn a_tm_press_costs_a_power_cycle_then_everything_comes_back() {
+    let console = chosen();
+    console.controller.desk.state().button_fix = true;
+    console.press_tm();
+    console.firmware.lock().table.clear();
+    let wait = console.tick();
+    assert_eq!(wait, Duration::from_secs(2));
+    assert_eq!(
+        console.sent(),
+        ["check"],
+        "nothing before the loss of power"
+    );
+    assert_eq!(console.root.read(POWER), "1\n");
+    assert_eq!(console.firmware.lock().power_losses, 0);
+    assert_eq!(console.state("tm_guard_status"), "Leaving TM mode");
+    console.env.clock.advance(wait);
+    console.renew(HIDRAW);
+    console.tick();
+    assert_eq!(console.firmware.lock().power_losses, 1);
+    assert_eq!(
+        console.sent(),
+        ["check", "custom", "check", "look", "check"]
+    );
+    assert_eq!(console.firmware.lock().usb_resets, ["dev/bus/usb/001/007"]);
+    assert_eq!(console.state("tm_guard_status"), "Custom mode restored");
+    assert_eq!(console.state("tm_guard_recoveries"), 1);
+    assert_eq!(console.gain(), Some(65535), "the gamepad is another one");
+    console.env.clock.advance(Duration::from_millis(500));
+    console.tick();
+    assert_eq!(console.sent(), ["check", "table", "reset", "look", "save"]);
+    assert_eq!(console.firmware.lock().table[&0x12], [2, 0, 0x0F]);
+    assert_eq!(console.state("tm_guard_status"), "Monitoring");
+    console.run_for(4);
+    assert_eq!(console.sent(), [""; 0]);
+}
+
+#[test]
+fn with_tm_guard_off_tm_mode_is_the_users_until_it_is_turned_on() {
+    run(async {
+        let console = chosen();
+        console.call("set_tm_guard", json!(false)).await.unwrap();
+        assert_eq!(console.state("tm_guard_status"), "Disabled");
+        console.press_tm();
+        console.firmware.lock().held_keys = vec![UP]; // real in TM mode
+        console.run_for(20);
+        assert!(console.sent().iter().all(|word| word == "check"));
+        assert_eq!(console.state("tm_guard_status"), "Disabled");
+        assert_eq!(console.state("tm_guard_recoveries"), 0);
+        console.call("set_tm_guard", json!(true)).await.unwrap();
+        assert_eq!(console.settings()["tm_guard_enabled"], true);
+        let wait = console.tick();
+        assert_eq!(console.state("tm_guard_status"), "Leaving TM mode");
+        console.env.clock.advance(wait);
+        console.tick();
+        assert_eq!(console.state("tm_guard_recoveries"), 1);
+        let error = console.call("set_tm_guard", json!("no")).await.unwrap_err();
+        assert_eq!(error.message(), "Expected a boolean value");
+    });
+}
+
+#[test]
+fn a_firmware_that_keeps_tm_mode_loses_its_power_three_times_only() {
+    let console = chosen();
+    console.press_tm();
+    console.firmware.lock().stubborn = true;
+    console.run_for(400);
+    let cycles = || {
+        let records = console.env.diag.records();
+        let cycles = records
+            .iter()
+            .filter(|r| r["event"] == "controller_power_cycle");
+        cycles.count()
+    };
+    assert_eq!(cycles(), 3);
+    assert_eq!(
+        console.state("tm_guard_status"),
+        "Could not leave TM mode; press TM until the light is white"
+    );
+    assert_eq!(console.root.read(POWER), "1\n");
+    // the user leaves it by hand; the next press has all its tries again
+    console.firmware.lock().stubborn = false;
+    console.firmware.lock().mode = 2;
+    console.renew(HIDRAW);
+    console.run_for(10);
+    assert_eq!(console.state("tm_guard_status"), "Monitoring");
+    console.press_tm();
+    console.run_for(10);
+    assert_eq!(cycles(), 4);
+    assert_eq!(console.state("tm_guard_recoveries"), 1);
+}
+
+#[test]
+fn an_arrow_left_held_is_freed_by_a_loss_of_power_but_one_of_another_keyboard_is_real() {
+    let console = chosen();
+    let other = "usb-0000:c4:00.4-2/input0";
+    input(&console.root, 12, ["1c4f", "0002"], other);
+    console.firmware.lock().held_keys = vec![38]; // L, from LC1
+    console.run_for(2);
+    assert_eq!(console.sent(), [""; 0]);
+    console.firmware.lock().held_keys = vec![UP];
+    let wait = console.tick();
+    assert_eq!(wait, Duration::from_secs(2), "power-cycled at once");
+    console.env.clock.advance(wait);
+    console.run_for(3);
+    assert!(console.firmware.lock().held_keys.is_empty());
+    assert_eq!(console.state("tm_guard_status"), "Monitoring");
+    assert_eq!(console.state("tm_guard_recoveries"), 1);
+}
+
+#[test]
+fn an_arrow_that_stays_costs_three_power_cycles_and_no_flood_of_commands() {
+    let console = chosen();
+    console.firmware.lock().held_keys = vec![UP];
+    let cycles = || {
+        let records = console.env.diag.records();
+        let cycles = records
+            .iter()
+            .filter(|r| r["event"] == "controller_power_cycle");
+        cycles.count()
+    };
+    for _ in 0..200 {
+        let wait = console.tick();
+        console.firmware.lock().held_keys = vec![UP];
+        console.env.clock.advance(wait);
+    }
+    assert_eq!(cycles(), 3);
+    console.sent();
+    for _ in 0..20 {
+        console.firmware.lock().held_keys = vec![UP];
+        console.env.clock.advance(console.tick());
+    }
+    assert!(console.sent().len() <= 3);
+}
+
+#[test]
+fn a_failed_button_table_is_tried_again_later_and_later() {
+    let console = chosen();
+    console.controller.desk.state().button_fix = true;
+    console.press_tm();
+    console.firmware.lock().deaf = vec![0x05];
+    console.run_for(8);
+    let stores = || console.sent().iter().filter(|word| *word == "save").count();
+    assert_eq!(stores(), 1);
+    console.run_for(8);
+    assert_eq!(stores(), 0);
+    console.run_for(8);
+    assert_eq!(stores(), 1, "after ten seconds");
+    console.run_for(8);
+    assert_eq!(stores(), 0, "then after twenty");
+    console.firmware.lock().deaf.clear();
+    console.run_for(20);
+    assert_eq!(stores(), 1);
+    console.run_for(60);
+    assert_eq!(stores(), 0);
+}
+
+#[test]
+fn a_gamepad_left_in_its_tm_identity_by_an_earlier_run_is_reset() {
+    let console = Console::new();
+    console.press_tm();
+    console.firmware.lock().mode = 2;
+    console.tick();
+    assert_eq!(console.firmware.lock().usb_resets, ["dev/bus/usb/001/007"]);
+    console.run_for(10);
+    assert_eq!(console.firmware.lock().usb_resets.len(), 1);
+}
+
+#[test]
+fn a_stop_during_the_loss_of_power_gives_it_back_at_once() {
+    let mut console = chosen();
+    console.env.clock = Clock::real();
+    let (op, stop) = op(&console.env, Name::Controller, Kind::Work);
+    let desk = console.controller.desk.clone();
+    let began = std::time::Instant::now();
+    let cycle = std::thread::spawn(move || {
+        let mut session = Session::enter(&op, &desk, "monitoring").unwrap();
+        session.power_cycle()
+    });
+    while console.root.read(POWER) != "0\n" {
+        assert!(began.elapsed() < Duration::from_secs(60));
+        std::thread::yield_now();
+    }
+    stop.request();
+    let error = cycle.join().unwrap().unwrap_err();
+    assert_eq!(error.name(), crate::core::work::STOPPED);
+    assert_eq!(console.root.read(POWER), "1\n");
+}
+
+#[test]
+fn a_controller_that_kept_its_power_is_not_switched() {
+    let console = chosen();
+    console.press_tm();
+    // on, as far as can be read, but it cannot be turned off
+    let power = console.path(POWER);
+    let readonly = |on| {
+        let mut rights = std::fs::metadata(&power).unwrap().permissions();
+        rights.set_readonly(on);
+        std::fs::set_permissions(&power, rights).unwrap();
+    };
+    readonly(true);
+    if std::fs::OpenOptions::new()
+        .write(true)
+        .open(&power)
+        .is_err()
+    {
+        console.run_for(20); // not as root, who may write everything
+        assert!(!console.sent().contains(&"custom".to_owned()));
+        assert_eq!(console.state("tm_guard_recoveries"), 0);
+    }
+    readonly(false);
+}

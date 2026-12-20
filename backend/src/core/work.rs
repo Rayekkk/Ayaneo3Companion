@@ -329,6 +329,7 @@ pub struct Monitor(JoinHandle<()>);
 
 impl Monitor {
     /// Whether it has ended by itself.
+    #[cfg(test)]
     pub fn ended(&self) -> bool {
         self.0.is_finished()
     }

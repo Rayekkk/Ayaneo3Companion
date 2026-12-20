@@ -326,49 +326,6 @@ fn a_settings_folder_made_again_stays_readable() {
 }
 
 #[test]
-fn journals_keep_their_format() {
-    let root = Scratch::new();
-    let diag = env(&root).diag;
-    let path = root.0.join("var/lib/x/journal.json");
-    assert!(load_object(&path).unwrap().is_none());
-    let values = json!({"b": [1, 2.0], "ż": null});
-    let strict = Replace {
-        strict_sync: true,
-        ..Replace::default()
-    };
-    write_object(&diag, &path, values.as_object().unwrap(), strict).unwrap();
-    let text = root.read("var/lib/x/journal.json");
-    assert_eq!(
-        text,
-        "{\n    \"b\": [\n        1,\n        2.0\n    ],\n    \"ż\": null\n}\n"
-    );
-    assert_eq!(Value::Object(load_object(&path).unwrap().unwrap()), values);
-    root.write("var/lib/x/journal.json", "[]");
-    assert_eq!(load_object(&path).unwrap_err().name(), CORRUPT);
-}
-
-#[test]
-fn a_journal_is_written_and_read_up_to_its_limit() {
-    let root = Scratch::new();
-    let diag = env(&root).diag;
-    let path = root.0.join("var/journal.json");
-    let journal = |text: &str| Object::from_iter([("a".to_owned(), json!(text))]);
-    let write = |values: &Object| write_object(&diag, &path, values, Replace::default());
-    write(&journal("")).unwrap();
-    let room = MAX_BYTES - root.read("var/journal.json").len();
-    let largest = journal(&"x".repeat(room));
-    write(&largest).unwrap();
-    assert!(load_object(&path).unwrap() == Some(largest));
-    let refused = write(&journal(&"x".repeat(room + 1))).unwrap_err();
-    assert_eq!(refused.name(), "ValueError");
-    assert_eq!(root.read("var/journal.json").len(), MAX_BYTES);
-    root.write("var/journal.json", " ".repeat(MAX_BYTES + 1));
-    let error = load_object(&path).unwrap_err();
-    assert_eq!(error.name(), CORRUPT);
-    assert!(error.is_refusal());
-}
-
-#[test]
 fn a_failed_write_says_whether_its_path_is_unsafe() {
     use dk::fs::fault;
     let root = Scratch::new();

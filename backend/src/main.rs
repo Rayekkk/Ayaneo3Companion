@@ -11,18 +11,16 @@
 //! of the plugin.
 
 // much of the sysfs and device work is Linux only; on Windows only the tests run
-// shortcut: the core is ahead of the modules that use it; with the last module this becomes
-// cfg_attr(not(target_os = "linux"), ...)
-#![allow(dead_code, unused_imports)]
+#![cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
 
 mod audio;
 mod backups;
+mod controller;
 mod core;
 mod diag;
 mod display;
 mod ec;
 mod fan;
-mod later;
 mod power;
 mod rpcs;
 mod tdp;
@@ -56,7 +54,7 @@ fn main() {
 fn modules(env: &Env) -> Vec<Rc<dyn Module>> {
     vec![
         Rc::new(power::Power::new(env)),
-        Rc::new(later::Later), // controller
+        Rc::new(controller::Controller::new(env)),
         Rc::new(audio::Audio::new(env)),
         Rc::new(display::Display::new(env)),
         Rc::new(tdp::Tdp::new(env)),

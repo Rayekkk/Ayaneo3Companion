@@ -52,7 +52,6 @@ pub mod life;
 pub mod programs;
 pub mod root;
 pub mod store;
-pub mod uevent;
 pub mod work;
 
 #[cfg(test)]
@@ -70,7 +69,7 @@ pub use life::Core;
 pub use programs::Programs;
 pub use root::Root;
 pub use store::Store;
-pub use work::{Monitor, Op, Stop};
+pub use work::{Monitor, Op};
 
 use crate::diag::Diag;
 

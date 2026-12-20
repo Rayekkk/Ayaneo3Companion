@@ -1,0 +1,276 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
+
+use super::*;
+use crate::core::Programs;
+use crate::core::programs::ended;
+use crate::core::testing::run;
+
+const OLD: &str = "etc/inputplumber/capability_maps.d/ayaneo3-companion.yaml";
+const OLD_DEVICE: &str = "etc/inputplumber/devices.d/01-ayaneo3-companion.yaml";
+const QUEUED: &str = "/usr/bin/systemctl --no-block restart inputplumber";
+
+fn asset(console: &Console) -> String {
+    console
+        .root
+        .read("plugins/Ayaneo3Companion/assets/ayaneo3-companion.yaml")
+}
+
+/// The map of before there was a marker, with LC/RC and LC1/RC1 the other way round.
+fn unmarked(console: &Console) -> String {
+    let mut map = asset(console).replacen("# Managed by AYANEO 3 Companion\n", "", 1);
+    for (key, old, new) in [
+        ("KeyF21", "LeftPaddle2", "LeftTop"),
+        ("KeyF22", "RightPaddle2", "RightTop"),
+        ("KeyL", "LeftTop", "LeftPaddle2"),
+        ("KeyR", "RightTop", "RightPaddle2"),
+    ] {
+        let of = |button: &str| {
+            format!(
+                "keyboard: {key}\n    target_event:\n      gamepad:\n        button: {button}\n"
+            )
+        };
+        assert!(map.contains(&of(old)));
+        map = map.replace(&of(old), &of(new));
+    }
+    map
+}
+
+async fn start(console: &Console) {
+    let start = console.controller.start(console.op(Kind::Start));
+    start.await.unwrap();
+    tokio::time::sleep(Duration::from_secs(2)).await;
+}
+
+async fn uninstall(console: &Console) -> Result<(), Error> {
+    let end = console.op(Kind::Cleanup);
+    console.controller.unload(end).await.unwrap();
+    let end = console.op(Kind::Cleanup);
+    console.controller.uninstall(end).await
+}
+
+#[test]
+fn the_binding_is_on_in_the_controller_in_input_plumber_and_saved_or_not_at_all() {
+    run(async {
+        let console = Console::new();
+        console.call("set_button_fix", json!(true)).await.unwrap();
+        assert_eq!(console.sent(), ["check", "table", "reset", "look", "save"]);
+        assert!(console.shows(&found()), "its own lights");
+        assert_eq!(console.root.read(MAP), asset(&console));
+        assert_eq!(console.env.programs.ran(), [RESTART]);
+        assert_eq!(console.settings(), json!({"button_fix_enabled": true}));
+        assert_eq!(console.state("button_fix_installed"), true);
+
+        console.call("set_button_fix", json!(false)).await.unwrap();
+        assert_eq!(
+            console.sent(),
+            ["check", "slot 12=00", "slot 13=00", "save"]
+        );
+        assert!(!console.path(MAP).exists());
+        assert_eq!(console.env.programs.ran(), [RESTART]);
+        assert_eq!(console.settings(), json!({"button_fix_enabled": false}));
+        let error = console.call("set_button_fix", json!(1)).await.unwrap_err();
+        assert_eq!(error.message(), "Expected a boolean value");
+    });
+}
+
+#[test]
+fn another_programs_map_is_refused_before_the_controller() {
+    run(async {
+        let console = Console::new();
+        console.root.write(MAP, "name: External aya7 override\n");
+        let error = console.call("set_button_fix", json!(true)).await;
+        let text = "another aya7 InputPlumber override already exists";
+        assert_eq!(error.unwrap_err().message(), text);
+        assert_eq!(console.sent(), [""; 0]);
+        // turned off it stays as well
+        console.call("set_button_fix", json!(false)).await.unwrap();
+        uninstall(&console).await.unwrap();
+        let kept = console.root.read(MAP);
+        assert_eq!(kept, "name: External aya7 override\n");
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_is_refused_and_never_followed() {
+    run(async {
+        for name in [MAP, OLD] {
+            let console = Console::new();
+            console.root.write("elsewhere", asset(&console));
+            std::fs::create_dir_all(console.path(name).parent().unwrap()).unwrap();
+            let link = console.path(name);
+            std::os::unix::fs::symlink(console.path("elsewhere"), &link).unwrap();
+            for on in [true, false] {
+                let error = console.call("set_button_fix", json!(on)).await;
+                let text = "refusing a symlinked InputPlumber override";
+                assert_eq!(error.unwrap_err().message(), text);
+            }
+            uninstall(&console).await.unwrap();
+            assert!(link.is_symlink());
+            assert_eq!(console.sent(), [""; 0]);
+        }
+    });
+}
+
+#[test]
+fn a_failure_brings_back_the_controller_the_files_and_input_plumber() {
+    run(async {
+        let mut console = Console::new();
+        let mut answers = vec![0, 1, 0, 1];
+        console.env.programs = Programs::fake(move |_| ended(answers.pop().unwrap(), ""));
+        let error = console.call("set_button_fix", json!(true)).await;
+        assert_eq!(
+            error.unwrap_err().message(),
+            "InputPlumber could not be restarted; previous bindings restored"
+        );
+        assert!(!console.path(MAP).exists());
+        assert_eq!(console.firmware.lock().table[&0x12], [0; 3]);
+        assert_eq!(console.env.programs.ran(), [RESTART; 2]);
+        assert_eq!(console.settings(), json!({}));
+        assert_eq!(console.state("button_fix_installed"), false);
+
+        // from on to off: exactly the older file again
+        let old = unmarked(&console);
+        console.root.write(MAP, &old);
+        console.root.write(OLD, "old");
+        let error = console.call("set_button_fix", json!(false)).await;
+        assert!(error.is_err());
+        assert_eq!(console.root.read(MAP), old);
+        assert_eq!(console.root.read(OLD), "old");
+        assert_eq!(console.firmware.lock().table[&0x12], [2, 0, 0x0F]);
+    });
+}
+
+#[test]
+fn what_could_not_be_brought_back_is_named() {
+    run(async {
+        let mut console = Console::new();
+        console.env.programs = Programs::fake(|_| ended(1, ""));
+        console.firmware.lock().deaf = vec![0x07];
+        let error = console.call("set_button_fix", json!(true)).await;
+        assert_eq!(
+            error.unwrap_err().message(),
+            "controller accepted only 0/33 button-table entries; rollback failed: controller: controller \
+             accepted only 0/2 button-table entries; InputPlumber: InputPlumber could not be restarted"
+        );
+    });
+}
+
+#[test]
+fn a_start_brings_the_binding_to_what_was_chosen() {
+    run(async {
+        // a system update replaced /etc
+        let console = Console::saved(json!({"button_fix_enabled": true}));
+        start(&console).await;
+        assert_eq!(console.root.read(MAP), asset(&console));
+        assert_eq!(console.env.programs.ran(), [RESTART]);
+        assert!(console.sent().contains(&"table".to_owned()));
+        // the next start finds all in place
+        let next = Console::saved(json!({"button_fix_enabled": true}));
+        next.root.write(MAP, asset(&next));
+        start(&next).await;
+        assert_eq!(next.env.programs.ran(), [""; 0]);
+        assert_eq!(next.sent(), ["check"]);
+        assert_eq!(next.state("button_fix_installed"), true);
+
+        // an older version left its files and no choice
+        let console = Console::new();
+        console.root.write(MAP, unmarked(&console));
+        console.root.write(OLD, "old");
+        console.root.write(OLD_DEVICE, "old");
+        start(&console).await;
+        assert_eq!(console.root.read(MAP), asset(&console));
+        assert!(!console.path(OLD).exists() && !console.path(OLD_DEVICE).exists());
+        assert_eq!(console.settings(), json!({"button_fix_enabled": true}));
+
+        // turned off, but the file came back
+        let console = Console::saved(json!({"button_fix_enabled": false}));
+        console.root.write(MAP, asset(&console));
+        start(&console).await;
+        assert!(!console.path(MAP).exists());
+        assert_eq!(console.env.programs.ran(), [RESTART]);
+
+        // never chosen, or another program's file
+        for foreign in [false, true] {
+            let console = Console::new();
+            if foreign {
+                console.root.write(MAP, "name: External\n");
+            }
+            start(&console).await;
+            assert_eq!(console.path(MAP).exists(), foreign);
+            assert_eq!(console.env.programs.ran(), [""; 0]);
+            assert_eq!(console.settings(), json!({}));
+        }
+    });
+}
+
+#[test]
+fn a_start_goes_on_when_the_map_cannot_be_written() {
+    run(async {
+        let console = Console::saved(json!({"button_fix_enabled": true}));
+        console.root.write(MAP, "name: External\n");
+        start(&console).await;
+        assert_eq!(console.root.read(MAP), "name: External\n");
+        assert_eq!(console.state("button_fix_installed"), false);
+        assert_eq!(console.state("controller"), found().json());
+        let failed = console.env.diag.find("key_binding_not_restored");
+        assert!(failed.is_some());
+    });
+}
+
+/// 1.5.0 wrote to the controller's memory at every uninstall, so at every update, also when the binding was never on.
+#[test]
+fn an_uninstall_clears_lc1_and_rc1_only_where_the_plugin_set_them() {
+    run(async {
+        for settings in [json!({}), json!({"button_fix_enabled": false})] {
+            let console = Console::saved(settings);
+            uninstall(&console).await.unwrap();
+            assert_eq!(console.sent(), [""; 0]);
+            assert_eq!(console.env.programs.ran(), [""; 0]);
+        }
+        let cleared = ["check", "slot 12=00", "slot 13=00", "save"];
+        // the choice alone: a system update took the map
+        let console = Console::saved(json!({"button_fix_enabled": true}));
+        uninstall(&console).await.unwrap();
+        assert_eq!(console.sent(), cleared);
+        assert_eq!(console.env.programs.ran(), [""; 0], "no map was removed");
+        assert_eq!(console.settings(), json!({"button_fix_enabled": true}));
+        // the map alone: the settings are lost
+        let console = Console::new();
+        console.root.write(MAP, asset(&console));
+        uninstall(&console).await.unwrap();
+        assert_eq!(console.sent(), cleared);
+        assert!(!console.path(MAP).exists());
+        assert_eq!(console.env.programs.ran(), [QUEUED]);
+    });
+}
+
+#[test]
+fn an_uninstall_does_every_step_whatever_fails_and_stores_once() {
+    run(async {
+        let settings = json!({"button_fix_enabled": true, "controller": {"color": "ff0000"},
+            "controller_baseline": found().json()});
+        let mut console = Console::saved(settings.clone());
+        console.env.programs = Programs::fake(|_| ended(1, ""));
+        console.root.write(MAP, asset(&console));
+        console.tick();
+        console.sent();
+        assert!(uninstall(&console).await.is_err(), "it is logged");
+        assert!(console.shows(&found()), "as before the plugin");
+        assert!(!console.path(MAP).exists());
+        assert_eq!(
+            console.sent(),
+            ["check", "slot 12=00", "slot 13=00", "look", "check", "save"]
+        );
+        assert_eq!(console.settings(), settings);
+
+        // without a controller the files go all the same
+        let console = Console::saved(settings);
+        console.root.write(MAP, asset(&console));
+        std::fs::remove_file(console.path(HIDRAW)).unwrap();
+        assert!(uninstall(&console).await.is_err());
+        assert!(!console.path(MAP).exists());
+        assert_eq!(console.env.programs.ran(), [QUEUED]);
+    });
+}

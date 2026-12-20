@@ -445,25 +445,5 @@ pub fn write_file(diag: &Diag, path: &Path, data: &[u8], how: Replace) -> Result
     Ok(())
 }
 
-/// [`write_file`] of a JSON object with an indent of 4, as the journals always had.
-pub fn write_object(diag: &Diag, path: &Path, values: &Object, how: Replace) -> Result<(), Error> {
-    let value = Value::Object(values.clone());
-    let stored = dk::json::check_depth(&value);
-    stored.map_err(|e| {
-        Error::new(
-            "ValueError",
-            format!("settings cannot be stored: {}", shown(&e)),
-        )
-    })?;
-    let data = dk::json::dumps(&value, Some(4)) + "\n";
-    if data.len() > MAX_BYTES {
-        return Err(Error::new(
-            "ValueError",
-            format!("settings exceed {MAX_BYTES} bytes"),
-        ));
-    }
-    write_file(diag, path, data.as_bytes(), how)
-}
-
 #[cfg(test)]
 mod tests;
