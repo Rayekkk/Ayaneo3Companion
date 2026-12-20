@@ -7,7 +7,7 @@
 
 Every entry is {"in": [...], "out": value} or {"in": [...], "error": "Type: text"}; bytes are lower-case hex. The
 Rust code is compared with these, byte for byte: the controller's frames and button table, the fan curve rules and
-the percent/PWM arithmetic, the power limits' clamping. Nothing here talks to hardware.
+the percent/PWM arithmetic, the power limits' clamping, the EDID's HDR peak. Nothing here talks to hardware.
 """
 
 import json
@@ -34,8 +34,8 @@ def load(folder: Path):
     decky.logger = logging.getLogger("vectors")
     sys.modules["decky"] = sys.modules["decky_plugin"] = decky
     sys.path.insert(0, str(folder))
-    import active_app, controller_backend, diagnostics, ec_backend, fan_hwmon, fan_policy, tdp_backend  # noqa: E401
-    return active_app, diagnostics, controller_backend, ec_backend, fan_hwmon, fan_policy, tdp_backend
+    import active_app, controller_backend, diagnostics, display_backend, ec_backend, fan_hwmon, fan_policy, tdp_backend  # noqa: E401
+    return active_app, diagnostics, controller_backend, ec_backend, fan_hwmon, fan_policy, tdp_backend, display_backend
 
 
 def plain(value):
@@ -55,8 +55,59 @@ def entry(function, *args):
         return {"in": plain(list(args)), "error": f"{type(error).__name__}: {error}"}
 
 
+def checked(block):
+    """An EDID block with its checksum."""
+    block = bytes(block).ljust(127, b"\0")
+    return block + bytes([-sum(block) & 0xFF])
+
+
+def edids():
+    """EDIDs as panels and adapters have them, then ones that are malformed."""
+    def base(extensions, maker=b"\x07\x21\x13\x01"):
+        rest = bytes.fromhex("000000000c240104b50b1378020cf5a6524ea02410505400000001010101010101010101010101010101")
+        timing = bytes.fromhex("f9740038408050b02c50e202664400000018")
+        name = b"\0\0\0\xfc\0AYAOLED_FHD\n "
+        head = b"\x00\xff\xff\xff\xff\xff\xff\x00" + maker + rest + timing + name
+        return checked(head.ljust(126, b"\0") + bytes([extensions]))
+
+    def cta(*blocks, start=None, tail=b""):
+        data = b"".join(blocks)
+        return checked(bytes([2, 3, 4 + len(data) if start is None else start, 0]) + data + tail)
+
+    video, audio = bytes([0x42, 0x10, 0x3F]), bytes([0x23, 0x09, 0x07, 0x07])
+    colour = bytes([0xE3, 5, 0x80, 0])
+
+    def hdr(peak, size=6):
+        return bytes([0xE0 | size]) + bytes([6, 5, 1, peak, 96, 7])[:size]
+
+    displayid = checked(bytes.fromhex("701320000022") + bytes(40))
+    timing = bytes.fromhex("f9740038408050b02c50e202664400000018")
+    return [
+        base(1) + cta(colour, hdr(138)),
+        base(1) + cta(video, audio, colour, hdr(158), tail=timing),
+        base(1) + cta(colour, hdr(128)),
+        base(1) + cta(hdr(0)),
+        base(1) + cta(hdr(255, 4)),
+        base(2) + displayid + cta(colour, hdr(138)),
+        base(2) + cta(video) + cta(hdr(138)),
+        base(1) + cta(colour, hdr(138), start=0),
+        base(1) + cta(colour, hdr(138), start=127),
+        # no peak that can be changed
+        base(1, b"\x10\xac\x13\x01") + cta(colour, hdr(138)),
+        base(1, b"\x07\x21\x14\x01") + cta(colour, hdr(138)),
+        base(1) + cta(colour, hdr(138, 3)),
+        base(1) + cta(video, audio),
+        base(1) + displayid,
+        base(1) + cta(colour, hdr(138), start=3),
+        base(1) + cta(colour, hdr(138), start=128),
+        base(1) + cta(colour, hdr(138), start=10),
+        base(1) + cta(hdr(138), start=4),
+        base(0), base(1) + cta(hdr(138))[:-1], base(1) + cta(hdr(138)) + b"\0", bytes(256), b"",
+    ]
+
+
 def main(folder: Path, target: Path):
-    app, diag, cb, ec, hw, fp, tdp = load(folder)
+    app, diag, cb, ec, hw, fp, tdp, display = load(folder)
     configs = [None, {}, "x", {"vibration": "off"},
                {"vibration": "low", "rgb_mode": "pulse", "color": "ff8800", "brightness": 50, "ff_gain": 40},
                {"vibration": "medium", "rgb_mode": "rainbow", "color": "00ff00", "brightness": 100},
@@ -83,6 +134,13 @@ def main(folder: Path, target: Path):
             "controller_requires_custom": [entry(cb.controller_requires_custom, r) for r in responses],
             "decode_module_layout": [entry(cb.decode_module_layout, r) for r in responses],
             "aya_check_custom_save": {"check": cb.AYA_CHECK.hex(), "custom": cb.AYA_CUSTOM.hex(), "save": cb.AYA_SAVE.hex()},
+        },
+        "display": {
+            "patch_ayaneo_edid": [entry(display.patch_ayaneo_edid, data) for data in edids()],
+            "nits": [entry(lambda data: round(display.published_edid_nits(data) or 0), data)
+                     for edid in edids() for data in (edid, display.patch_ayaneo_edid(edid)) if data is not None],
+            "script": {"text": display.LUA_SOURCE.read_bytes().hex(), "name": display.SCRIPT_NAME,
+                       "older": sorted(display.LEGACY_DISPLAY_SCRIPT_SHA256)},
         },
         "ec": {"registers": {k: getattr(ec, k) for k in dir(ec) if k.startswith("EC_") and isinstance(getattr(ec, k), int)}},
         "fan": {

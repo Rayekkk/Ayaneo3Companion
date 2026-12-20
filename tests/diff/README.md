@@ -3,7 +3,7 @@
 The Python backend of 1.5.0 is the reference. Two tools compare it with the Rust backend:
 
 - `tests/vectors.py` asks the plain functions of 1.5.0 (controller frames and button table, fan curve rules and
-  percent/PWM arithmetic, power limit clamping, EC register constants) and writes `backend/src/testdata/vectors.json`
+  percent/PWM arithmetic, power limit clamping, EC register constants, the EDID peak) and writes `backend/src/testdata/vectors.json`
   for the Rust tests:
 
   ```sh
@@ -26,6 +26,15 @@ and by unit tests with the hardware behind a small trait.
 
 ## Differences that are intended
 
-None yet: the Rust backend does not answer for its modules (every call but the list in `backend/src/rpcs.rs` refuses
-with "not available in this build yet"). Each module that is ported adds its rows here, with the test that fails on the
-behaviour of 1.5.0.
+A module that is not ported yet refuses its calls with "not available in this build yet" (`backend/src/rpcs.rs` lists
+them). Each module that is ported adds its rows here, with the test that fails on the behaviour of 1.5.0.
+
+| Module | 1.5.0 | Now | Test |
+|---|---|---|---|
+| Display | `restart_game_mode` did not ask which console it is on | refused on anything but an AYANEO 3 | `another_console_or_no_user_gets_nothing` |
+| Display | the last line of `systemctl` was shown in the panel, with any path in it | a short reason; the line is in the Decky log, without private paths | `gaming_mode_restarts_as_the_user_and_failures_stay_in_the_log` |
+| Display | the EDID was written without asking which console it is | refused on anything but an AYANEO 3 | `another_console_or_no_user_gets_nothing` |
+| Display | the helper's exit code was all that confirmed a written definition | it is read back | `a_failing_helper_is_told_without_paths_and_changes_nothing` |
+| Display | every replacement of the same foreign definition left one more copy | one copy of the same definition | `a_definition_of_others_needs_consent_and_comes_back` |
+| Display | the copy to bring back was chosen by the local time in its name | by the file's time, then its name | `the_newest_copy_of_others_comes_back` |
+| Display | without a known Decky user the definition went to root's home | refused | `another_console_or_no_user_gets_nothing` |

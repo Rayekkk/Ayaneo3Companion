@@ -15,9 +15,9 @@ use std::sync::{Arc, Mutex};
 #[derive(Clone, Default)]
 pub struct Programs(#[cfg(test)] Option<Arc<Mutex<Fake>>>);
 
-/// What a test answers to a command line.
+/// What a test answers to a command line and its stdin.
 #[cfg(test)]
-type Answer = Box<dyn FnMut(&[String]) -> Result<Output, Error> + Send>;
+type Answer = Box<dyn FnMut(&[String], &[u8]) -> Result<Output, Error> + Send>;
 
 #[cfg(test)]
 struct Fake {
@@ -44,7 +44,7 @@ impl Programs {
             let argv: Vec<String> = argv.iter().map(|arg| arg.to_string()).collect();
             let mut fake = fake.lock().unwrap();
             fake.ran.push(argv.join(" "));
-            let output = (fake.answer)(&argv)?;
+            let output = (fake.answer)(&argv, options.input.as_deref().unwrap_or_default())?;
             return match options.check && output.returncode != 0 {
                 true => Err(Error::new("CalledProcessError", "a program failed")),
                 false => Ok(output),
@@ -57,7 +57,16 @@ impl Programs {
 #[cfg(test)]
 impl Programs {
     /// Every program is answered by `answer`, none runs.
-    pub fn fake(answer: impl FnMut(&[String]) -> Result<Output, Error> + Send + 'static) -> Self {
+    pub fn fake(
+        mut answer: impl FnMut(&[String]) -> Result<Output, Error> + Send + 'static,
+    ) -> Self {
+        Self::fake_with_input(move |argv, _| answer(argv))
+    }
+
+    /// The same, for programs that read their stdin.
+    pub fn fake_with_input(
+        answer: impl FnMut(&[String], &[u8]) -> Result<Output, Error> + Send + 'static,
+    ) -> Self {
         Self(Some(Arc::new(Mutex::new(Fake {
             answer: Box::new(answer),
             ran: vec![],
