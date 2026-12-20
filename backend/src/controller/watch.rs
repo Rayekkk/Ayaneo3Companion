@@ -103,15 +103,25 @@ impl Found {
 
 /// The monitor. `restart`: InputPlumber's map was just changed.
 pub async fn watch(op: Op, desk: Arc<Desk>, restart: bool) -> Result<(), Error> {
-    if restart && let Err(error) = restart_input_plumber(&op, true).await {
-        let event = op.event("input_plumber_restart_failed").warning();
-        event.error(&error).log();
-    }
+    let mut apply_map = restart;
+    let mut map_wait = Duration::ZERO;
+    let mut map_due = tokio::time::Instant::now();
     let mut clock = ResumeWatch::new(&op.env.clock);
     let mut slept = false;
     let mut wait = TICK;
     let mut looked = tokio::time::Instant::now();
     loop {
+        if apply_map && tokio::time::Instant::now() >= map_due {
+            op.check()?;
+            match restart_input_plumber(&op, true).await {
+                Ok(()) => apply_map = false,
+                Err(error) => {
+                    map_due = tokio::time::Instant::now() + longer(&mut map_wait, RETRY, LONGEST);
+                    let event = op.event("input_plumber_restart_failed").warning();
+                    event.error(&error).log();
+                }
+            }
+        }
         op.sleep(wait).await?;
         // InputPlumber may stop or start meanwhile
         if looked.elapsed() >= PLUMBER {

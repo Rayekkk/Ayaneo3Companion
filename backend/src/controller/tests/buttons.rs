@@ -211,6 +211,51 @@ fn a_start_brings_the_binding_to_what_was_chosen() {
     });
 }
 
+/// The map on disk can be right while InputPlumber still runs with the old one: a failed restart at start has to be
+/// tried again, with a growing wait, until it works and no more.
+#[test]
+fn a_failed_input_plumber_restart_at_start_is_tried_again_until_it_works() {
+    run(async {
+        let mut console = Console::saved(json!({"button_fix_enabled": true}));
+        let mut restarts = 0;
+        console.env.programs = Programs::fake(move |argv| {
+            if argv.join(" ") == RESTART {
+                restarts += 1;
+                ended(i32::from(restarts < 3), "")
+            } else {
+                ended(0, "")
+            }
+        });
+        console
+            .controller
+            .start(console.op(Kind::Start))
+            .await
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(ran(&console), [RESTART], "the restart at start failed");
+        assert!(
+            console
+                .env
+                .diag
+                .find("input_plumber_restart_failed")
+                .is_some()
+        );
+        tokio::time::sleep(Duration::from_millis(1000)).await;
+        assert_eq!(ran(&console), [""; 0], "no retry before the backoff ends");
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        assert_eq!(ran(&console), [RESTART], "the first retry failed too");
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        assert_eq!(ran(&console), [""; 0], "the wait grew");
+        tokio::time::sleep(Duration::from_millis(1800)).await;
+        assert_eq!(ran(&console), [RESTART], "the second retry worked");
+        assert_eq!(console.root.read(MAP), asset(&console));
+        assert_eq!(console.state("button_fix_installed"), true);
+        assert_eq!(console.settings(), json!({"button_fix_enabled": true}));
+        tokio::time::sleep(Duration::from_secs(30)).await;
+        assert_eq!(ran(&console), [""; 0], "nothing more to do");
+    });
+}
+
 #[test]
 fn a_start_goes_on_when_the_map_cannot_be_written() {
     run(async {
