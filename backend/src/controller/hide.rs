@@ -75,7 +75,7 @@ async fn change(op: &Op, desk: Arc<Desk>, guard: bool) -> Result<(), Error> {
         let path = op.env.root.path(RULE);
         let there = std::fs::read_to_string(&path).ok();
         if there == wanted {
-            return Ok(None);
+            return Ok(false);
         }
         match &wanted {
             Some(text) => {
@@ -88,12 +88,11 @@ async fn change(op: &Op, desk: Arc<Desk>, guard: bool) -> Result<(), Error> {
             }
             None => std::fs::remove_file(&path)?,
         }
-        let closed = |text: &Option<String>| text.as_ref().is_some_and(|t| t.contains(PATHS));
-        Ok(Some(closed(&there) && !closed(&wanted)))
+        Ok(true)
     });
-    let Some(opened) = changed.await? else {
+    if !changed.await? {
         return Ok(());
-    };
+    }
     let options = || Options {
         check: true,
         ..Options::default()
@@ -101,15 +100,15 @@ async fn change(op: &Op, desk: Arc<Desk>, guard: bool) -> Result<(), Error> {
     let limit = Duration::from_secs(2);
     let reload = ["/usr/bin/udevadm", "control", "--reload"];
     op.env.programs.run(&reload, limit, options()).await?;
-    if opened {
-        // the internal gamepad's nodes keep the closed mode until udev looks at them again
-        let trigger = [
-            "/usr/bin/udevadm",
-            "trigger",
-            "--action=change",
-            "--subsystem-match=input",
-        ];
-        op.env.programs.run(&trigger, limit, options()).await?;
-    }
+    // reload alone leaves the nodes that are already there with their old mode; the rule covers both gamepads and
+    // both subsystems
+    let trigger = [
+        "/usr/bin/udevadm",
+        "trigger",
+        "--action=change",
+        "--subsystem-match=input",
+        "--subsystem-match=hidraw",
+    ];
+    op.env.programs.run(&trigger, limit, options()).await?;
     Ok(())
 }

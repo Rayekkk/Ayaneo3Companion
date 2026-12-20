@@ -322,7 +322,8 @@ fn the_button_table_is_written_after_the_user_left_tm_mode_by_hand() {
 fn the_gamepads_steam_could_take_for_a_second_one_are_hidden_while_tm_guard_and_inputplumber_run() {
     use crate::controller::hide::RULE;
     const RELOAD: &str = "/usr/bin/udevadm control --reload";
-    const TRIGGER: &str = "/usr/bin/udevadm trigger --action=change --subsystem-match=input";
+    const TRIGGER: &str =
+        "/usr/bin/udevadm trigger --action=change --subsystem-match=input --subsystem-match=hidraw";
     run(async {
         let console = chosen();
         let rule = || std::fs::read_to_string(console.path(RULE)).ok();
@@ -338,10 +339,13 @@ fn the_gamepads_steam_could_take_for_a_second_one_are_hidden_while_tm_guard_and_
             !internal(),
             "no InputPlumber: Steam has only the internal gamepad"
         );
-        assert_eq!(ran(), [RELOAD]);
+        assert_eq!(ran(), [RELOAD, TRIGGER], "the TM pad's nodes are closed");
         console.root.write("proc/321/comm", "inputplumber\n");
         tokio::time::sleep(Duration::from_secs(3)).await;
-        assert!(internal() && ran() == [RELOAD]);
+        assert!(
+            internal() && ran() == [RELOAD, TRIGGER],
+            "the internal gamepad's nodes are closed too"
+        );
         tokio::time::sleep(Duration::from_secs(10)).await;
         assert_eq!(ran(), [""; 0], "nothing changed");
         std::fs::remove_dir_all(console.path("proc/321")).unwrap();
@@ -381,6 +385,43 @@ fn a_tm_press_without_the_d_pad_costs_no_power() {
     console.run_for(5);
     assert_eq!(console.firmware.lock().power_losses, 0);
     assert_eq!(console.state("tm_guard_recoveries"), 2);
+}
+
+/// The rule closes the nodes that are already there, so its removal has to open them again, also without InputPlumber
+/// and also for hidraw.
+#[test]
+fn removing_the_tm_rule_reopens_its_nodes_without_inputplumber() {
+    use crate::controller::hide::RULE;
+    const RELOAD: &str = "/usr/bin/udevadm control --reload";
+    const TRIGGER: &str =
+        "/usr/bin/udevadm trigger --action=change --subsystem-match=input --subsystem-match=hidraw";
+    run(async {
+        let console = chosen();
+        let rule = || std::fs::read_to_string(console.path(RULE)).ok();
+        console
+            .controller
+            .start(console.op(Kind::Start))
+            .await
+            .unwrap();
+        let tm = rule().unwrap();
+        assert!(!tm.contains("pci-0000:c4:00.3-usb-0:2:1.0"));
+        console.env.programs.ran();
+        console.call("set_tm_guard", json!(false)).await.unwrap();
+        assert!(rule().is_none());
+        assert_eq!(
+            console.env.programs.ran(),
+            [RELOAD, TRIGGER],
+            "the TM pad's input and hidraw nodes get their permissions back"
+        );
+        // with InputPlumber the internal gamepad is hidden as well, and opened again with the rule
+        console.root.write("proc/321/comm", "inputplumber\n");
+        console.call("set_tm_guard", json!(true)).await.unwrap();
+        assert!(rule().unwrap().contains("pci-0000:c4:00.3-usb-0:2:1.0"));
+        assert_eq!(console.env.programs.ran(), [RELOAD, TRIGGER]);
+        console.call("set_tm_guard", json!(false)).await.unwrap();
+        assert!(rule().is_none());
+        assert_eq!(console.env.programs.ran(), [RELOAD, TRIGGER]);
+    });
 }
 
 #[test]
