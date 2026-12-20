@@ -20,21 +20,44 @@ The Python backend of 1.5.0 is the reference. Two tools compare it with the Rust
   python3.14 <DeckyKit-RS>/tools/compare/diff.py tests/diff/fixture/<case>.json --python /tmp/companion-1.5.0 --rust backend/target/x86_64-unknown-linux-musl/release/backend
   ```
 
+Each case has a sandbox below the temporary folder: with another `TMPDIR` for each they can run side by side.
+
 What the cases cannot cover (no stand-in for hidraw, USB resets, gamescope, RyzenAdj, `/proc`, logind's sleep inhibitor and so
 the fan's watchdog, which is why no case turns Fan Control on) is covered by the vectors
 and by unit tests with the hardware behind a small trait.
 
+## Errors of 1.5.0 that are fixed
+
+Each with the test that fails on its behaviour, or the case that shows it.
+
+| What 1.5.0 did | Now | Test or case |
+|---|---|---|
+| A settings file damaged beyond its copy closed every control, also TDP and the fan, until it was deleted by hand. | Only the parts that use it wait, and the panel offers to reset it. | `lost_settings_stop_their_modules_only_until_they_are_reset`, case `damaged-settings` |
+| Without a network every change was refused for about 20 s after a start. | All parts start at once; the download of RyzenAdj holds back nothing. | `a_slow_start_holds_back_only_its_module`, case `while-starting` |
+| Every uninstall, so every update, rewrote LC1 and RC1 in the controller's memory. | Only where this plugin had set them. | `an_uninstall_clears_lc1_and_rc1_only_where_*` |
+| An unload after an eject left the controller without power although both modules were in. | It gets its power back unless a module is out. | `an_unload_after_an_eject_*` |
+| An eject, a reset or the key binding wrote the plugin's own colors when the user had never chosen any. | They carry what the controller reports; without that they are refused. | `without_a_choice_an_eject_*`, `a_controller_that_does_not_say_*` |
+| A color changed during a module reset was lost. | It stays. | `a_colour_changed_during_a_reset_stays` |
+| The read of the power limits was kept for 15 s in a loop of 5 s, so a limit the firmware cut after a charger change could stay. | Each look reads anew; a wake gets the same four looks. | `each_pass_sees_the_drift_*`, `a_charger_change_and_a_wake_*` |
+| A refusal before any write said that a rollback had failed. | It says only the reason. | `a_refusal_before_any_write_is_told_alone`, case `tdp-without-the-helper` |
+| The fan's backup was a fork of its guardian. | It is a program of its own. | `the_backup_is_a_program_of_its_own` |
+| A release of a fan left in manual mode that failed half-way was not finished. | It is. | `a_release_at_the_start_that_fails_is_finished` |
+| Any program with the name of a fan controller in its arguments blocked Fan Control. | What runs counts, not what is mentioned. | `a_fan_controller_is_known_by_what_runs_*` |
+| Sound that began after one look at the start was cut by the speaker tuning. | It is looked for before each step that would cut it. | `a_game_that_starts_while_the_monitor_works_keeps_its_sound` |
+| What failed after a calibration was saved was told as a failed calibration. | It is a warning. | `what_fails_after_the_calibration_was_saved_is_only_a_warning` |
+| Speakers could stay with the calibration firmware, which does not protect them. | The normal one is loaded again until it is there. | `the_protecting_firmware_is_loaded_again_until_it_is_there` |
+| The restart of Gaming Mode and the change of the EDID did not ask for the console. | They do. | `another_console_or_no_user_gets_nothing` |
+
 ## Differences that are intended
 
-A module that is not ported yet refuses its calls with "not available in this build yet" (`backend/src/rpcs.rs` lists
-them). Each module that is ported adds its rows here, with the test that fails on the behaviour of 1.5.0.
-
-| Module | 1.5.0 | Now | Test |
-|---|---|---|---|
-| Display | `restart_game_mode` did not ask which console it is on | refused on anything but an AYANEO 3 | `another_console_or_no_user_gets_nothing` |
-| Display | the last line of `systemctl` was shown in the panel, with any path in it | a short reason; the line is in the Decky log, without private paths | `gaming_mode_restarts_as_the_user_and_failures_stay_in_the_log` |
-| Display | the EDID was written without asking which console it is | refused on anything but an AYANEO 3 | `another_console_or_no_user_gets_nothing` |
-| Display | the helper's exit code was all that confirmed a written definition | it is read back | `a_failing_helper_is_told_without_paths_and_changes_nothing` |
-| Display | every replacement of the same foreign definition left one more copy | one copy of the same definition | `a_definition_of_others_needs_consent_and_comes_back` |
-| Display | the copy to bring back was chosen by the local time in its name | by the file's time, then its name | `the_newest_copy_of_others_comes_back` |
-| Display | without a known Decky user the definition went to root's home | refused | `another_console_or_no_user_gets_nothing` |
+- `reset_settings` is new. `get_state` has no `controller_owned`, `controller_seeded` and `modules_detached`, which only the
+  backend used, and all other fields also while it starts.
+- A fan that started again after a stop runs for 60 s at least and stops only 5 °C lower (`a_restarted_fan_stops_late`).
+- A healthy controller is asked for its state every 5 s instead of twice a second; a new device node, an arrow key held, a
+  wake or a switch asks at once (`a_healthy_controller_is_asked_once_*`).
+- A failed download of RyzenAdj is tried again by itself.
+- Answers of TDP changes have no `stdout`, and `returncode` only after a write that failed; the panel reads neither.
+- What is no number is "Expected a number", not Python's text; the texts of damaged JSON are those of the Rust parser.
+- Another console refuses fan changes with the same text as all others.
+- `fan_settings.json` has its keys in another order.
+- The runtime folder has `drl-plugin/`, the lock of the backend's runtime.

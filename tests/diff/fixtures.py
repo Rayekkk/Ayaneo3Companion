@@ -5,7 +5,7 @@
     python3.14 tests/diff/fixtures.py
     python3.14 <DeckyKit-RS>/tools/compare/diff.py tests/diff/fixture/<case>.json --python <1.5.0 folder> --rust <backend>
 
-A tree is bound over /sys/class, /sys/kernel, /sys/module and /run (a console's identity, the fan's hwmon, the batteries, the
+A tree is bound over /sys/class, /sys/kernel, /sys/module, /run and the CPUs (a console's identity, the fan's hwmon, the batteries, the
 embedded controller's register file, the ec_sys switch). Everything a stand-in cannot give (hidraw, USB resets, gamescope,
 RyzenAdj, /proc) is covered by tests/vectors.py and by the unit tests, not here.
 """
@@ -15,7 +15,8 @@ from pathlib import Path
 
 OUT = Path(__file__).resolve().parent / "fixture"
 IGNORE = [r"drl-diff-\d+", r"\.corrupt-\d+", r"\d{4}-\d\d-\d\dT[\d:.+Z-]+"]
-MOUNTS = {"/sys/class": "class", "/sys/kernel": "kernel", "/sys/module": "module", "/run": "run"}
+MOUNTS = {"/sys/class": "class", "/sys/kernel": "kernel", "/sys/module": "module", "/run": "run",
+          "/sys/devices/system/cpu": "cpu"}
 
 
 def put(path: Path, text: str | bytes) -> None:
@@ -39,22 +40,36 @@ def tree(name: str, vendor="AYANEO", product="AYANEO 3", fan=True, ec=True, kern
                                          **({"charge_behaviour": "[auto] inhibit-charge"} if kernel_charge else {}))).items():
         for leaf, value in fields.items():
             put(root / "class/power_supply" / supply / leaf, f"{value}\n")
+    for cpu in range(2):
+        policy = root / f"cpu/cpufreq/policy{cpu}"
+        put(policy / "boost", "1\n")
+        put(policy / "energy_performance_preference", "balance_performance\n")
+        put(policy / "energy_performance_available_preferences",
+            "default performance balance_performance balance_power power\n")
     for folder in ("kernel", "module", "run"):
         (root / folder).mkdir(parents=True, exist_ok=True)
     if ec:
         registers = bytearray(256)
-        registers[0x1E], registers[0x2D], registers[0x2F] = 0xAA, 0xFF, 0x03
+        registers[0x1E], registers[0x2D], registers[0x2F] = 0xAA, 0xFF, 0x00
         put(root / "kernel/debug/ec/ec0/io", bytes(registers))
         put(root / "module/ec_sys/parameters/write_support", "Y\n")
 
 
-def case(name: str, tree_name: str, steps: list, programs: dict | None = None, settle: float = 25) -> None:
+def home(name: str, **files) -> str:
+    """A user's home with these settings files; a value that is no text becomes JSON as 1.5.0 wrote it."""
+    folder = OUT / name / "homebrew/settings/Ayaneo3Companion"
+    for leaf, value in files.items():
+        put(folder / f"{leaf}.json", value if isinstance(value, str) else json.dumps(value, indent=1) + "\n")
+    return name
+
+
+def case(name: str, tree_name: str, steps: list, programs: dict | None = None, settle: float = 25, of: str = "") -> None:
     """`settle`: 1.5.0 answers "still starting" for ~20 s without a network (RyzenAdj is fetched first)."""
     steps = ([{"sleep": settle}] if settle else []) + steps
     put(OUT / f"{name}.json", json.dumps({
         "name": "Ayaneo3Companion", "root": True, "ignore": IGNORE, "ignore_keys": ["checked_at", "age_seconds"],
         "mounts": {target: f"{tree_name}/{source}" for target, source in MOUNTS.items()},
-        "programs": programs or {}, "steps": steps}, indent=1) + "\n")
+        "programs": programs or {}, "steps": steps, **({"home": of} if of else {})}, indent=1) + "\n")
 
 
 def main() -> None:
@@ -90,6 +105,42 @@ def main() -> None:
         {"call": "fan_save_assignment_mode", "args": ["yes", 3]}, {"call": "fan_get_state"}])
     # No case enables the fan: it needs logind's sleep inhibitor and the watchdog processes, which a stand-in /sys cannot give
     # (1.5.0 answers "Fan watchdog exited before it was ready" or "suspend protection is unavailable", varying from run to run).
+    tdp_reads = [{"call": "is_ready"}, {"call": "get_settings"}, {"call": "get_caps"}, {"call": "get_game_profile", "args": ["250900"]},
+                 {"call": "get_cpu_power_controls"}, {"call": "get_cpu_power_controls", "args": ["250900", True]}]
+    # without RyzenAdj every limit is refused, so these are the CPU controls, the profiles and the refusals; `stored` edits a
+    # game that does not run
+    case("tdp-without-the-helper", "console", tdp_reads + [
+        {"call": "apply_tdp", "args": [15000, 25000, 30000]}, {"call": "apply_tdp", "args": [99, "x", None]},
+        {"call": "set_epp", "args": ["power"]}, {"call": "set_epp", "args": ["nonsense"]}, {"call": "set_cpu_boost", "args": [False]},
+        {"call": "set_cpu_boost", "args": ["no"]}, {"call": "set_active_app", "args": ["250900"]},
+        {"call": "set_epp", "args": ["performance", "250900", False, "250900"]}, {"call": "set_game_profile_active", "args": ["250900", True]},
+        {"call": "set_game_profile_active", "args": ["a b", True]}, {"call": "delete_game_profile", "args": ["250900"]},
+        {"call": "set_advanced_tdp_control", "args": [True]}, {"call": "set_plugin_enabled", "args": [False]},
+        {"call": "set_plugin_enabled", "args": [1]}, {"call": "reapply"}] + tdp_reads,
+        # PowerStation, the other writer of these controls, does not run
+        {"busctl": {"code": 1}, "systemctl": {"stdout": "inactive\n"}})
+    look = {"vibration": "low", "ff_gain": 40, "rgb_mode": "pulse", "color": "ff8800", "brightness": 50}
+    curve2 = [[0, 0], [35, 0], [45, 31], [55, 38], [65, 50], [75, 69], [85, 88], [100, 100]]
+    profile = {"spl": 10000, "sppt": 15000, "fppt": 20000, "preset": "silent", "epp": "power", "ac_separate": True,
+               "ac_spl": 30000, "ac_sppt": 43000, "ac_fppt": 45000, "ac_preset": "performance"}
+    everything = read_only[1:2] + [{"call": "fan_get_state"}] + tdp_reads
+    case("update-from-1-5", "console", everything, of=home(
+        "home-1-5",
+        settings={"controller": look, "controller_baseline": {**look, "color": "00ff00"}, "charge_bypass": True,
+                  "audio_fix_enabled": False, "audio_calibration_last": "2026-11-02 10:00:00 \u00b7 L 11956 \u00b7 R 11477",
+                  "tm_guard_enabled": False, "button_fix_enabled": False, "screen_fix_enabled": False},
+        tdp_settings={"settings": {"spl": 12000, "sppt": 20000, "fppt": 25000, "enabled": True, "cpu_boost_enabled": False,
+                                   "epp": "balance_power", "active_preset": "custom"},
+                      "game_profiles": {"250900": profile}, "cpu_power_baseline": {"cpu_boost_enabled": True, "epp": None}},
+        fan_settings={"state": {"schema": 1, "enabled": False, "assign_tdp_presets": True, "revision": 7,
+                                "global_curve": curve2, "presets": {"performance": curve}}}))
+    case("update-from-1-2", "console", everything, of=home(
+        "home-1-2",
+        settings={"controller": look, "tdp": {"spl": 12, "sppt": 20, "fppt": 25}, "tdp_preset": "Custom", "cpu_boost": False,
+                  "game_profiles": {"250900": {"spl": 30, "sppt": 43, "fppt": 50, "preset": "Performance"},
+                                    "a b": {"spl": 5, "sppt": 5, "fppt": 5}, "400": {"spl": 8, "sppt": 60, "fppt": 70}}}))
+    case("damaged-settings", "console", everything + [{"call": "set_tm_guard", "args": [False]}], of=home(
+        "home-damaged", settings="{\"charge_bypass\": tr", tdp_settings="", fan_settings="[]"))
     case("while-starting", "console", [{"call": "get_state"}, {"call": "set_charge_bypass", "args": [True]}], settle=0)
     case("unload-and-uninstall", "console", read_only + [{"lifecycle": "unload"}, {"lifecycle": "uninstall"}])
 
