@@ -41,9 +41,9 @@
 //! **Log.** `op.event(...)`, `op.transition(...)`: see [`crate::diag`].
 //!
 //! **Tests.** Never the real `/sys` or `/dev`: take every path from `op.env.root`, which a test points at a
-//! [`testing::Scratch`] folder, time from `op.env.clock`, which it moves, and programs from `op.env.programs`, which it
+//! `testing::Scratch` folder, time from `op.env.clock`, which it moves, and programs from `op.env.programs`, which it
 //! answers. Keep decisions in plain functions and put hardware that is no plain file behind a small trait the test
-//! replaces. [`testing::run`] runs async tests, [`testing::env`] makes an [`Env`], [`testing::op`] an [`Op`].
+//! replaces. `testing::run` runs async tests, `testing::env` makes an [`Env`], `testing::op` an [`Op`].
 
 pub mod active_app;
 pub mod clock;

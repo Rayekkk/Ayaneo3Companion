@@ -4,7 +4,7 @@
 //! The OLED: a definition for gamescope (colours, HDR, refresh rates), the HDR peak games read from the EDID, and the
 //! restart of Gaming Mode that loads the definition.
 //!
-//! The definition is in the user's `~/.config`, which SteamOS updates keep; only [`io`], a process without root, writes
+//! The definition is in the user's `~/.config`, which SteamOS updates keep; only `io`, a process without root, writes
 //! there. A definition of somebody else is replaced only after the user agreed, and comes back when ours goes (also
 //! before every update, so the next start takes the agreed replacement up again). A profile that SteamOS ships wins
 //! over both; the EDID is then still corrected.
@@ -34,7 +34,7 @@ const TICK: Duration = Duration::from_secs(1);
 const WRITE_LIMIT: Duration = Duration::from_secs(10);
 const RESTART_LIMIT: Duration = Duration::from_secs(20);
 
-/// The helper process `display-io`: see [`io`].
+/// The helper process `display-io`: see `io`.
 pub fn io(args: &[String]) -> i32 {
     io::run(args, std::io::stdin())
 }
@@ -166,7 +166,7 @@ fn user_file(path: &Path, owner: Option<u32>, write: bool) -> Option<File> {
     info.is_file().then_some(file)
 }
 
-/// Run [`io`] as the user.
+/// Run `io` as the user.
 async fn change_file(op: &Op, what: &str, data: Vec<u8>) -> Result<(), Error> {
     op.require("display definition")?;
     let user = user(op)?;
