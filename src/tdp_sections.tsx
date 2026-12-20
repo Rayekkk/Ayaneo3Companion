@@ -42,7 +42,7 @@ export const noticeSection = (s: TdpState) => {
 
 export const powerSection = (s: TdpState) => {
   const { beginOperation, operationCurrent, finishOperation, done, showError, failureFor, clearDraft, dirtyRef,
-    draftBaseRef, preset, setPreset, tuning, setTuning, acTuning, setAcTuning, active, setActive,
+    draftBaseRef, preset, setBatteryPreset, setAcPreset, tuning, setTuning, acTuning, setAcTuning, active, setActive,
     advancedTdpControl, caps, minW, presets, editingAc, setEditingAc, perGame, setPerGame, game,
     acSeparate, setAcSeparate, acOnline, tdpAvailable, enabled, setEnabled, setSavedPreset, savedPreset,
     setSavedAcPreset, savedAcPreset, globalProfile, setGlobalProfile, adoptGlobalSettings, showGameProfile,
@@ -65,9 +65,10 @@ export const powerSection = (s: TdpState) => {
     if (!scope) return;
     const prevPreset = preset;
     const prevTuning = tuning, prevAcTuning = acTuning;
+    const setSourcePreset = editingAc ? setAcPreset : setBatteryPreset;
     // A preset replaces the Custom sliders, so their draft is dropped without asking.
     clearDraft();
-    setPreset(key);
+    setSourcePreset(key);
     if (key === "custom") {
       if (!advancedTdpControl) setActive(simpleTuning(active.spl, caps, minW));
       finishOperation(scope);
@@ -98,7 +99,7 @@ export const powerSection = (s: TdpState) => {
       }
     } catch (e: unknown) {
       if (!operationCurrent(scope)) return;
-      setPreset(prevPreset);
+      setSourcePreset(prevPreset);
       if (editingAc) setAcTuning(prevAcTuning); else setTuning(prevTuning);
       showError("preset", e);
     } finally { finishOperation(scope); }
@@ -145,8 +146,10 @@ export const powerSection = (s: TdpState) => {
         const result = await setGameAcProfile(app.appId, ac.spl, ac.sppt, ac.fppt, next === "game_ac", "");
         if (!operationCurrent(op)) return;
         if (!result.ok) throw new Error(result.error || "Could not change the charger settings.");
+        const acView = savedTuning(ac, ac.ac_preset, presets, advancedTdpControl, caps, minW);
         setAcSeparate(next === "game_ac");
-        setAcTuning(savedTuning(ac, ac.ac_preset, presets, advancedTdpControl, caps, minW).tuning);
+        setAcTuning(acView.tuning);
+        setAcPreset(acView.preset);
         setEditingAc(next === "game_ac" && acOnline);
         setSavedAcPreset(next === "game_ac" ? (ac.ac_preset ?? "") : undefined);
       }

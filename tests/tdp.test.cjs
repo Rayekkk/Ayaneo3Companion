@@ -482,6 +482,91 @@ test('preset buttons apply on click; the selected one is marked and disabled; Cu
   assert.equal(count(h, 'apply_tdp'), 1); assert.equal(presetButton(h.render(), 'custom').props.description, 'Set your own limits below.');
   assert.ok(button(h.render(), 'Apply')); h.unmount();
 });
+const PRESET_WATTS = { silent: { spl: 10, sppt: 15, fppt: 20 }, balanced: { spl: 15, sppt: 25, fppt: 30 },
+  performance: { spl: 30, sppt: 43, fppt: 45 } };
+const separateProfile = (battery, batteryPreset, charger, chargerPreset) => ({ exists: true,
+  profile: { spl: battery.spl * 1000, sppt: battery.sppt * 1000, fppt: battery.fppt * 1000, preset: batteryPreset },
+  ac_separate: true,
+  ac_profile: { spl: charger.spl * 1000, sppt: charger.sppt * 1000, fppt: charger.fppt * 1000, ac_preset: chargerPreset } });
+const customSection = view => find(view, n => n.type === 'PanelSection' && /^Custom limits/.test(n.props?.title));
+test('the game profile on the charger shows the charger preset and its Custom limits', async () => {
+  const h = mount({ game: 222, responses: { get_power_source: ok({ ac: true }),
+    get_game_profile: () => ok(separateProfile(PRESET_WATTS.balanced, 'balanced', { spl: 20, sppt: 26, fppt: 33 }, 'custom')) } });
+  let view = await ready(h);
+  const source = () => field(h.render(), 'Edit settings for');
+  assert.equal(source().props.selectedOption, 'charger');
+  assert.equal(source().props.description, 'Plugged in now.');
+  assert.equal(presetButton(view, 'custom').props.children, '> Custom');
+  assert.equal(presetButton(view, 'custom').props.description, 'Set your own limits below.');
+  assert.equal(presetButton(view, 'balanced').props.children, 'Balanced');
+  assert.ok(field(view, 'Sustained power · 20 W'));
+  assert.equal(cpu(view).props.acProfile, true);
+  source().props.onChange({ data: 'battery' }); view = h.render();
+  assert.equal(presetButton(view, 'balanced').props.children, '> Balanced');
+  assert.equal(presetButton(view, 'balanced').props.description, 'Balanced · 15 W (boost 25/30 W)');
+  assert.equal(customSection(view), undefined);
+  assert.equal(cpu(view).props.acProfile, false);
+  source().props.onChange({ data: 'charger' }); view = h.render();
+  assert.equal(presetButton(view, 'custom').props.children, '> Custom');
+  assert.ok(field(view, 'Sustained power · 20 W'));
+  h.unmount();
+});
+test('switching "Edit settings for" switches the preset and note without a charger', async () => {
+  const h = mount({ game: 222, responses: {
+    get_game_profile: () => ok(separateProfile(PRESET_WATTS.balanced, 'balanced', PRESET_WATTS.performance, 'performance')) } });
+  let view = await ready(h);
+  const source = () => field(h.render(), 'Edit settings for');
+  assert.equal(source().props.selectedOption, 'battery');
+  assert.equal(source().props.description, 'On battery now.');
+  assert.equal(presetButton(view, 'balanced').props.children, '> Balanced');
+  source().props.onChange({ data: 'charger' }); view = h.render();
+  assert.equal(source().props.selectedOption, 'charger');
+  assert.equal(source().props.description, 'On battery now. Changes apply when you plug in.');
+  assert.equal(presetButton(view, 'performance').props.children, '> Performance');
+  assert.equal(presetButton(view, 'performance').props.description, 'Performance · 30 W (boost 43/45 W)');
+  assert.equal(presetButton(view, 'balanced').props.children, 'Balanced');
+  source().props.onChange({ data: 'battery' }); view = h.render();
+  assert.equal(presetButton(view, 'balanced').props.children, '> Balanced');
+  assert.equal(presetButton(view, 'performance').props.children, 'Performance');
+  h.unmount();
+});
+test('a preset saved on the charger keeps the battery preset separate', async () => {
+  const h = mount({ game: 222, responses: { get_power_source: ok({ ac: true }),
+    get_game_profile: () => ok(separateProfile(PRESET_WATTS.balanced, 'balanced', PRESET_WATTS.performance, 'performance')) } });
+  let view = await ready(h);
+  assert.equal(presetButton(view, 'performance').props.children, '> Performance');
+  pickPreset(h, 'silent'); await settle(); view = h.render();
+  assert.deepEqual(Array.from(h.calls.filter(c => c.name === 'set_game_ac_profile').at(-1).args),
+    ['222', 10000, 15000, 20000, true, 'silent']);
+  assert.equal(presetButton(view, 'silent').props.children, '> Silent');
+  assert.equal(presetButton(view, 'silent').props.description, 'Silent · 10 W (boost 15/20 W)');
+  assert.equal(count(h, 'apply_tdp'), 0);
+  field(view, 'Edit settings for').props.onChange({ data: 'battery' }); view = h.render();
+  assert.equal(presetButton(view, 'balanced').props.children, '> Balanced');
+  assert.equal(presetButton(view, 'silent').props.children, 'Silent');
+  field(view, 'Edit settings for').props.onChange({ data: 'charger' }); view = h.render();
+  assert.equal(presetButton(view, 'silent').props.children, '> Silent');
+  h.unmount();
+});
+test('"This game + charger" on the charger starts with the charger preset', async () => {
+  const h = mount({ game: 111, responses: { get_power_source: ok({ ac: true }),
+    get_game_profile: () => ok({ exists: true,
+      profile: { spl: 30000, sppt: 43000, fppt: 45000, preset: 'performance' },
+      ac_separate: false,
+      ac_profile: { spl: 20000, sppt: 26000, fppt: 33000, ac_preset: 'custom' } }) } });
+  let view = await ready(h);
+  assert.equal(presetButton(view, 'performance').props.children, '> Performance');
+  assert.equal(customSection(view), undefined);
+  chooseScope(h, 'game_ac'); await settle(); view = h.render();
+  assert.equal(field(view, 'Edit settings for').props.selectedOption, 'charger');
+  assert.equal(presetButton(view, 'custom').props.children, '> Custom');
+  assert.ok(field(view, 'Sustained power · 20 W'));
+  chooseScope(h, 'game'); await settle(); view = h.render();
+  assert.equal(field(view, 'Edit settings for'), undefined);
+  assert.equal(presetButton(view, 'performance').props.children, '> Performance');
+  assert.equal(customSection(view), undefined);
+  h.unmount();
+});
 test('the panel names what runs now from get_settings.running, and falls back without it', async () => {
   const saved = { enabled: true, spl: 15000, sppt: 25000, fppt: 30000, active_preset: 'balanced' };
   const old = mount({ responses: { get_settings: ok(saved) } }); await ready(old);
