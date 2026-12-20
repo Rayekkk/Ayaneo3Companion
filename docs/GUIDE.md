@@ -298,7 +298,8 @@ is, without warranty (see [LICENSE](../LICENSE)); use it at your own risk.
 | OLED | A gamescope display script and gamescope's published EDID copy |
 
 Settings are written atomically with a last-good backup; if neither copy can be read, the
-parts that use them stay as they are and the panel explains why and offers **Reset settings**; TDP and Fan Control go on. Every controller write is confirmed by the
+parts that use them stay as they are and the panel explains why and offers **Reset settings**; TDP and Fan
+Control have files of their own and go on. Every controller write is confirmed by the
 controller's own status report, not by an acknowledgement alone. Background monitors keep TDP,
 charge bypass, the controller and FF Gain as saved after startup, sleep, charger changes and
 module swaps. Page refreshes pause while Quick Access is hidden.

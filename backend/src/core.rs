@@ -187,6 +187,11 @@ pub trait Module {
         Box::pin(async { Ok(()) })
     }
 
+    /// The user gives up settings of its own file that are lost, so that it can start; refused when they are not.
+    fn reset_settings(&self, _op: Op) -> Fut<'_, ()> {
+        Box::pin(async { Err(Error::refusal(NOTHING_LOST)) })
+    }
+
     /// A stop was announced: what must not wait for the running call (the fan's lease, a download). Returns at once.
     fn closing(&self) {}
 
@@ -196,6 +201,9 @@ pub trait Module {
     /// Give the hardware back for good (also before every update). The user's choices stay saved.
     fn uninstall(&self, op: Op) -> Fut<'_, ()>;
 }
+
+/// Why settings are not reset.
+pub const NOTHING_LOST: &str = "The settings are in order; there is nothing to reset.";
 
 /// A name in the list of calls that its module does not answer.
 pub fn not_implemented(what: &str) -> Error {

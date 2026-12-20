@@ -186,6 +186,32 @@ fn a_reset_that_cannot_be_saved_changes_nothing() {
 }
 
 #[test]
+fn a_module_with_lost_settings_of_its_own_starts_once_they_are_reset() {
+    run(async {
+        let fakes = Fakes::new();
+        let tdp = fakes.module(Name::Tdp);
+        tdp.fails("start", "Lost.");
+        fakes.core.start().await;
+        assert_eq!(refusal(&fakes, Name::Tdp).await, "Lost.");
+        tdp.fails("reset", "Still lost.");
+        let error = own(&fakes, "reset_tdp_settings").await.unwrap_err();
+        assert_eq!(error.message(), "Still lost.");
+        assert_eq!(refusal(&fakes, Name::Tdp).await, "Lost.");
+        tdp.on("reset", |_, _| async { Ok(Value::Null) });
+        let error = own(&fakes, "reset_tdp_settings").await.unwrap_err();
+        assert_eq!(error.message(), "Lost.", "the start failed again");
+        tdp.on("start", |_, _| async { Ok(Value::Null) });
+        fakes.did();
+        let answer = own(&fakes, "reset_tdp_settings").await.unwrap();
+        assert_eq!(answer, json!({"ok": true}));
+        assert_eq!(fakes.did(), ["tdp.reset", "tdp.start"]);
+        assert!(change(&fakes, Name::Tdp, "set").await.is_ok());
+        fakes.core.unload().await;
+        assert!(own(&fakes, "reset_tdp_settings").await.is_err());
+    });
+}
+
+#[test]
 fn changes_of_a_module_wait_for_each_other_and_reads_do_not() {
     run(async {
         let fakes = Fakes::new();

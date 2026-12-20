@@ -22,6 +22,7 @@ export const useTdpState = (tabShown: boolean) => {
   const [ready,    setReady]    = useState(false);
   const [setupErr, setSetupErr] = useState<string | null>(null);
   const [initializing, setInitializing] = useState(false);
+  const [settingsLost, setSettingsLost] = useState(false);
 
   const [tuning,   setTuning]   = useState<Tuning>(fromAbsolute(15, 25, 30));
   const [acTuning, setAcTuning] = useState<Tuning>(fromAbsolute(15, 25, 30));
@@ -212,6 +213,7 @@ export const useTdpState = (tabShown: boolean) => {
       try {
         const r = await unwrap(isReady());
         if (!current()) return;
+        setSettingsLost(r.settings_lost === true);
         if (r.error) throw new Error(r.error);
         if (r.ready) {
           const powerRevision = powerSourceRevisionRef.current;
@@ -475,7 +477,7 @@ export const useTdpState = (tabShown: boolean) => {
   }, [game?.appId, ready, enabled, tdpAvailable, profileAttempt]);
 
   const capsNow = { tdpAvailable, helperRetryAvailable, tdpError, readback };
-  return { ready, setupErr, initializing, initialize, tuning, setTuning, acTuning, setAcTuning, preset, setPreset,
+  return { ready, setupErr, settingsLost, initializing, initialize, tuning, setTuning, acTuning, setAcTuning, preset, setPreset,
     tdpAvailable, presets, minW, enabled, setEnabled, game, perGame, setPerGame,
     profileExists, setProfileExists, acOnline, acSeparate, setAcSeparate, editingAc, setEditingAc, globalProfile,
     setGlobalProfile, advancedTdpControl, setAdvancedTdpControl, savedPreset,

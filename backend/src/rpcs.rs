@@ -57,6 +57,7 @@ pub fn table(core: &Rc<Core>) -> Table {
         .rpc(&rpc, "get_state", &[], &[], Beside)
         .rpc(&rpc, "get_version", &[], &[], Beside)
         .rpc(&rpc, "reset_settings", &[], &[], InTurn)
+        .rpc(&rpc, "reset_tdp_settings", &[], &[], InTurn)
         .rpc(&rpc, "check_for_updates", &[], &[], InTurn)
         .rpc(&rpc, "perform_update", &["expected_version"], &[], InTurn)
         .of(Power)
@@ -169,11 +170,11 @@ mod tests {
     fn every_call_is_in_the_list_once_with_its_owner() {
         let fakes = Fakes::new();
         let table = table(&fakes.core);
-        assert_eq!(table.calls.len(), 43); // the 42 of 1.5.0 and reset_settings
+        assert_eq!(table.calls.len(), 44); // the 42 of 1.5.0 and two resets
         let mut names: Vec<_> = table.calls.iter().map(|(name, ..)| name).collect();
         names.sort();
         names.dedup();
-        assert_eq!(names.len(), 43);
+        assert_eq!(names.len(), 44);
         for (name, owner, runs, _) in &table.calls {
             let reads = name.contains("get_") || *name == "is_ready";
             let hint = ["set_panel_active", "set_active_app"].contains(name);

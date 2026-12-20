@@ -20,7 +20,10 @@ fn a_start_is_over_before_the_first_program_and_the_loop_applies_at_once() {
         assert_eq!(bench.state().asked, 0);
         assert_eq!(bench.state().infos, 0);
         let ready = bench.call("is_ready", json!([])).await;
-        assert_eq!(ready, json!({"ready": true, "error": ""}));
+        assert_eq!(
+            ready,
+            json!({"ready": true, "error": "", "settings_lost": false})
+        );
         assert_eq!(bench.preset().as_deref(), Some("performance"));
         bench.after(1.0).await;
         assert_eq!(bench.limits(), [""; 0]);
@@ -390,7 +393,8 @@ fn lost_settings_stop_the_module_and_are_not_written_over() {
         let text = "TDP settings recovery failed; saved power controls were left untouched. ";
         assert!(error.message().starts_with(text), "{error}");
         let ready = bench.call("is_ready", json!([])).await;
-        assert_eq!(ready, json!({"ready": false, "error": error.message()}));
+        let expected = json!({"ready": false, "error": error.message(), "settings_lost": true});
+        assert_eq!(ready, expected);
         assert!(
             bench
                 .refusal("get_settings", json!([]))
@@ -399,5 +403,31 @@ fn lost_settings_stop_the_module_and_are_not_written_over() {
         );
         assert!(bench.uninstall().await.is_err());
         assert_eq!(bench.wrote(), [""; 0]);
+    });
+}
+
+/// The CPU controls can still hold what the lost settings had put there: that is never taken for the system's own.
+#[test]
+fn lost_settings_can_be_given_up_and_the_system_is_read_after_a_boot_only() {
+    run(async {
+        let bench = Bench::new();
+        bench.root.write("proc/sys/kernel/random/boot_id", "one\n");
+        bench.root.write(FILE, "{\"settings\": ");
+        assert!(bench.start().await.is_err());
+        let reset = async || {
+            let (op, _) = crate::core::testing::op(&bench.env, Name::Tdp, Kind::Work);
+            bench.tdp.reset_settings(op).await
+        };
+        reset().await.unwrap();
+        let marker = json!({"baseline": {"pending": true, "after_boot": "one"}});
+        assert_eq!(bench.file(), marker);
+        bench.start().await.unwrap();
+        let ready = bench.call("is_ready", json!([])).await;
+        let expected = json!({"ready": true, "error": "", "settings_lost": false});
+        assert_eq!(ready, expected);
+        let settings = bench.call("get_settings", json!([])).await;
+        assert_eq!(settings["spl"], 15000);
+        let error = reset().await.unwrap_err();
+        assert_eq!(error.message(), crate::core::NOTHING_LOST);
     });
 }

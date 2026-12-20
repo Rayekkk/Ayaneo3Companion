@@ -24,7 +24,7 @@ use tokio::time::{Instant, timeout_at};
 
 use super::device;
 use super::work::{Kind, Op, STOPPED, Stop, spawn};
-use super::{Env, Module, Name, not_implemented};
+use super::{Env, Module, NOTHING_LOST, Name, not_implemented};
 use crate::diag::{Diag, Event, Key, shown};
 use crate::rpcs::{Owner, Runs};
 use crate::updates::Updates;
@@ -281,6 +281,7 @@ impl Core {
                 Ok(Value::Null)
             }
             "reset_settings" => self.reset_settings().await,
+            "reset_tdp_settings" => self.reset_own_settings(Name::Tdp).await,
             "check_for_updates" | "perform_update" => {
                 self.admit_open()?;
                 self.updates.call(rpc, args).await
@@ -321,9 +322,7 @@ impl Core {
     async fn reset_settings(self: &Rc<Self>) -> Result<Value, Error> {
         self.admit_open()?;
         if self.settings_error.borrow().is_empty() {
-            return Err(Error::refusal(
-                "The settings are in order; there is nothing to reset.",
-            ));
+            return Err(Error::refusal(NOTHING_LOST));
         }
         let saved = self.env.saved.clone();
         dk::blocking(move || saved.replace(Map::new())).await?;
@@ -344,6 +343,28 @@ impl Core {
             );
         }
         Ok(Value::Null)
+    }
+
+    /// The same for a module with a file of its own; it has started (or failed to) when this answers.
+    async fn reset_own_settings(&self, name: Name) -> Result<Value, Error> {
+        self.admit_open()?;
+        if self.supported.get() != Some(true) {
+            return Err(closed("This device is not an AYANEO 3"));
+        }
+        let slot = self.slot(name);
+        {
+            let _one = slot.queue.lock().await;
+            self.admit_open()?;
+            no_panic(slot.module.reset_settings(self.op(name, Kind::Work))).await?;
+            slot.failure.take();
+            slot.starting.set(true);
+        }
+        self.event("settings_reset").warning().log();
+        self.start_module(name).await;
+        match slot.failure.borrow().as_deref() {
+            None => Ok(json!({"ok": true})),
+            Some(failure) => Err(Error::refusal(failure)),
+        }
     }
 
     fn admit_open(&self) -> Result<(), Error> {

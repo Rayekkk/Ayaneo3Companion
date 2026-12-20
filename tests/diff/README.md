@@ -50,7 +50,7 @@ Each with the test that fails on its behaviour, or the case that shows it.
 
 ## Differences that are intended
 
-- `reset_settings` is new. `get_state` has no `controller_owned`, `controller_seeded` and `modules_detached`, which only the
+- `reset_settings` and `reset_tdp_settings` are new, and `is_ready` says `settings_lost`. `get_state` has no `controller_owned`, `controller_seeded` and `modules_detached`, which only the
   backend used, and all other fields also while it starts.
 - A fan that started again after a stop runs for 60 s at least and stops only 5 °C lower (`a_restarted_fan_stops_late`).
 - A healthy controller is asked for its state every 5 s instead of twice a second; a new device node, an arrow key held, a

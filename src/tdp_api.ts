@@ -41,10 +41,12 @@ export interface GameProfile {
   ac_profile: { spl: number; sppt: number; fppt: number; ac_preset?: string };
 }
 export interface RunningGame { appId: string; name: string }
-export interface ReadyState  { ready: boolean; error: string }
+/** `settings_lost`: the saved limits and profiles cannot be read and can only be reset. */
+export interface ReadyState  { ready: boolean; error: string; settings_lost?: boolean }
 
 // ── Backend callables ──────────────────────────────────────────────────────────
 export const isReady           = callable<[], Result<ReadyState>>("is_ready");
+export const resetTdpSettings  = callable<[], Result<never>>("reset_tdp_settings");
 export const getSettings       = callable<[], Result<Settings>>("get_settings");
 export const getCaps           = callable<[], Result<CapsInfo>>("get_caps");
 export const applyTdp          = callable<[number, number, number, string, string, string | null], TdpResult>("apply_tdp");

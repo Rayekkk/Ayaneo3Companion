@@ -145,6 +145,18 @@ test('a refused readiness check shows the backend error', async () => {
   const h = mount({ responses: { is_ready: { ok: false, error: 'This device is not an AYANEO 3' } } }); await ready(h);
   assert.match(failure(h.render()), /not an AYANEO 3/); h.unmount();
 });
+test('lost TDP settings are reset after a confirmation, and only then offered', async () => {
+  let lost = true;
+  const h = mount({ responses: { is_ready: () => ok({ ready: !lost, error: lost ? 'TDP settings recovery failed' : '', settings_lost: lost }),
+    reset_tdp_settings: () => { lost = false; return { ok: true }; } } }); await ready(h);
+  button(h.render(), 'Reset TDP settings').props.onClick();
+  assert.equal(count(h, 'reset_tdp_settings'), 0, 'nothing happens before the confirmation');
+  const dialog = h.modals.at(-1).props; assert.equal(dialog.strTitle, 'Reset TDP settings?'); dialog.onOK(); await settle();
+  assert.equal(count(h, 'reset_tdp_settings'), 1); assert.equal(h.toasts.at(-1).body, 'TDP settings were reset.');
+  assert.ok(field(h.render(), 'Enable TDP control')); assert.equal(button(h.render(), 'Reset TDP settings'), undefined); h.unmount();
+  const other = mount({ responses: { is_ready: { ok: false, error: 'This device is not an AYANEO 3' } } }); await ready(other);
+  assert.equal(button(other.render(), 'Reset TDP settings'), undefined); other.unmount();
+});
 test('failed initial settings are shown before sibling reads finish', async () => {
   const h = mount(); h.defer('get_settings'); h.defer('get_power_source'); h.render(); await settle();
   h.refuse(h.pending('get_settings'), 'settings unreadable'); await settle();

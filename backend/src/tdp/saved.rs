@@ -11,7 +11,7 @@ use dk::{Error, Value, json};
 use super::cpu::{Boost, Epp, NotWritten};
 use super::io::Io;
 use super::limits::{self, BOOST, CPU_FIELDS, Object, flag};
-use crate::core::{Env, Op, Store};
+use crate::core::{Env, NOTHING_LOST, Op, Store};
 use crate::diag::shown;
 
 pub const SETTINGS: &str = "settings";
@@ -51,6 +51,22 @@ impl Saved {
                 "TDP settings recovery failed; saved power controls were left untouched. {why}"
             ))),
         }
+    }
+
+    /// Every copy is lost; the user can give them up.
+    pub fn lost(&self) -> bool {
+        self.store.lost().is_some()
+    }
+
+    /// Begin anew after a loss (blocking). What the CPU controls hold may still be ours, so the system's own are read
+    /// after the next boot only.
+    pub fn reset(&self, env: &Env) -> Result<(), Error> {
+        if !self.lost() {
+            return Err(Error::refusal(NOTHING_LOST));
+        }
+        let marker = json!({"pending": true, "after_boot": boot_id(env)});
+        self.store
+            .replace(Object::from_iter([(BASELINE.to_owned(), marker)]))
     }
 
     /// A key as it is in the file, to put back.

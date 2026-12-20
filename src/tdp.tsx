@@ -5,9 +5,12 @@
 // RyzenAdj is the only writer on the AYANEO 3, so there is no Extras range and no battery preset table.
 
 import { FC, useEffect } from "react";
-import { statusPlaceholder } from "@rayek/deckykit/frontend/ui";
+import { PanelSection, PanelSectionRow } from "@decky/ui";
+import { ActionButton, confirmAction, notify, statusPlaceholder } from "@rayek/deckykit/frontend/ui";
+import { settle } from "@rayek/deckykit/frontend/result";
 import { CpuPowerControlsSection } from "./tdp_cpu";
 import { customLimitsSection, moreSection, noticeSection, powerSection } from "./tdp_sections";
+import { resetTdpSettings } from "./tdp_api";
 import { useTdpState } from "./tdp_state";
 import { AppWatcher } from "./tdp_watcher";
 
@@ -23,7 +26,18 @@ export const TdpPage: FC<{ visible?: boolean; guardLeave?: (check: (() => string
     acSeparate, editingAc, acOnline, onCpuBusyChange, setCpuNote } = s;
 
   // The error shows as soon as one read fails, also while others still run; initialize() ignores a click meanwhile.
-  if (!ready) return statusPlaceholder({ label: "TDP status unavailable", error: setupErr, onRetry: () => void initialize() });
+  if (!ready) {
+    const placeholder = statusPlaceholder({ label: "TDP status unavailable", error: setupErr, onRetry: () => void initialize() });
+    if (!s.settingsLost) return placeholder;
+    // The dialog hides the panel, so the outcome is a toast.
+    const reset = () => confirmAction("Reset TDP settings?",
+      "Power limits, CPU settings and game profiles return to their defaults. The damaged file stays in the settings folder.",
+      "Reset", () => void settle(resetTdpSettings()).then(result => {
+        notify("TDP", result.ok ? "TDP settings were reset." : result.error || "TDP settings could not be reset.");
+        void initialize();
+      }), { destructive: true });
+    return <>{placeholder}<PanelSection><PanelSectionRow><ActionButton onClick={reset}>Reset TDP settings</ActionButton></PanelSectionRow></PanelSection></>;
+  }
 
   return (
     <>

@@ -379,7 +379,10 @@ fn every_read_answers_before_the_start_and_on_another_console() {
             let bench = Bench::new();
             bench.root.write("sys/class/dmi/id/product_name", model);
             let ready = bench.call("is_ready", json!([])).await;
-            assert_eq!(ready, json!({"ready": false, "error": error}));
+            assert_eq!(
+                ready,
+                json!({"ready": false, "error": error, "settings_lost": false})
+            );
             let settings = bench.call("get_settings", json!([])).await;
             assert_eq!(mw(&settings, ""), [15, 25, 30]);
             assert_eq!(settings["running"]["preset"], "balanced");

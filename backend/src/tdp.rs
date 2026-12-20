@@ -325,7 +325,8 @@ impl Tdp {
                     true => inner.setup_error.as_str(),
                     false => UNSUPPORTED_MODEL,
                 };
-                Ok(json!({"ready": inner.ready, "error": error}))
+                let lost = !inner.ready && control.saved.lost();
+                Ok(json!({"ready": inner.ready, "error": error, "settings_lost": lost}))
             }
             "get_settings" => control.get_settings(op).await,
             "get_caps" => control.get_caps(op).await,
@@ -440,6 +441,13 @@ impl Module for Tdp {
 
     fn call(&self, op: Op, rpc: &'static str, args: Vec<Value>) -> Fut<'_, Value> {
         Box::pin(async move { self.answer(&op, rpc, &args).await })
+    }
+
+    fn reset_settings(&self, op: Op) -> Fut<'_, ()> {
+        Box::pin(async move {
+            let saved = self.control.saved.clone();
+            op.blocking(move |op| saved.reset(&op.env)).await
+        })
     }
 
     fn closing(&self) {

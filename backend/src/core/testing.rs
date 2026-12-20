@@ -216,6 +216,9 @@ impl Module for Fake {
     fn look(&self, op: Op) -> Fut<'_, ()> {
         Box::pin(async { self.run("look", op, vec![]).await.map(drop) })
     }
+    fn reset_settings(&self, op: Op) -> Fut<'_, ()> {
+        Box::pin(async { self.run("reset", op, vec![]).await.map(drop) })
+    }
     fn closing(&self) {
         let line = format!("{}.closing", self.name.as_str());
         self.log.borrow_mut().push(line);
