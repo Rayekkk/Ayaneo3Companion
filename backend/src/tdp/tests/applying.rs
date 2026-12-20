@@ -311,6 +311,48 @@ fn turning_tdp_off_and_an_uninstall_write_no_limits() {
     });
 }
 
+/// A write that hangs must not hold the module past the stop budget; the uninstall still gives the CPU back.
+#[test]
+fn a_stop_ends_a_hanging_write_and_the_uninstall_still_gives_the_cpu_back() {
+    run(async {
+        let baseline = json!({"cpu_boost_enabled": false, "epp": "77"});
+        let bench = Bench::new()
+            .saved(json!({"settings": global(), "baseline": baseline}))
+            .ready()
+            .await;
+        assert_eq!(bench.cpu(), "0 77");
+        bench.hardware("1", "128");
+        let began = Arc::new(tokio::sync::Notify::new());
+        bench.env.programs.hang("--stapm-limit=", began.clone());
+        let apply = bench.answer("apply_tdp", new("", [20, 25, 30], ""));
+        let stop = async {
+            began.notified().await;
+            bench.stop.request();
+            bench.tdp.closing();
+            let (cleanup, _) = op(&bench.env, Name::Tdp, Kind::Cleanup);
+            let unloaded =
+                tokio::time::timeout(crate::core::life::STOP_LIMIT, bench.tdp.unload(cleanup))
+                    .await;
+            assert!(unloaded.is_ok(), "unload waited for the hung write");
+            unloaded.unwrap().unwrap();
+            let (cleanup, _) = op(&bench.env, Name::Tdp, Kind::Cleanup);
+            let uninstalled =
+                tokio::time::timeout(Duration::from_millis(500), bench.tdp.uninstall(cleanup))
+                    .await;
+            assert!(uninstalled.is_ok(), "uninstall had no time for the CPU");
+            uninstalled.unwrap().unwrap();
+        };
+        let (applied, ()) = tokio::join!(apply, stop);
+        let error = applied.unwrap_err();
+        assert_eq!(error.name(), crate::core::work::STOPPED);
+        assert_eq!(
+            bench.cpu(),
+            "0 77",
+            "the uninstall put the CPU controls back"
+        );
+    });
+}
+
 #[test]
 fn one_slider_for_custom_sets_the_boosts_and_keeps_what_was_there() {
     run(async {

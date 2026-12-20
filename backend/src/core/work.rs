@@ -214,6 +214,15 @@ impl Op {
         self.kind != Kind::Cleanup && self.stop.requested()
     }
 
+    /// Ready when a stop ends this work, with the error it gives; never for a cleanup.
+    pub async fn interrupted(&self) -> Error {
+        if self.kind == Kind::Cleanup {
+            return std::future::pending().await;
+        }
+        self.stop.wait().await;
+        stopped()
+    }
+
     /// For rolling back a half-finished hardware change: a stop does not refuse the restoration.
     pub fn rollback(&self) -> Self {
         Self {

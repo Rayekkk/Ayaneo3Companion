@@ -167,7 +167,13 @@ impl Helper {
             env: Some(system_env(&[("LC_ALL", "C")])),
             ..Options::default()
         };
-        match op.env.programs.run(&argv, limit, options).await {
+        // Dropping the run kills the child (dk::process::run); a stop must not wait for the write limit.
+        let result = tokio::select! {
+            biased;
+            error = op.interrupted() => return Err(error),
+            result = op.env.programs.run(&argv, limit, options) => result,
+        };
+        match result {
             Ok(ran) => Ok(Some(Ran {
                 code: ran.returncode,
                 stdout: ran.stdout_text(),

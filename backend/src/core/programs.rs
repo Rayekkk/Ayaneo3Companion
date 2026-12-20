@@ -59,6 +59,8 @@ type Answer = Box<dyn FnMut(&[String], &[u8]) -> Result<Output, Error> + Send>;
 struct Fake {
     answer: Answer,
     ran: Vec<String>,
+    /// A run whose command line contains this text waits forever; `began` is told when it started.
+    hang: Option<(String, Arc<tokio::sync::Notify>)>,
 }
 
 impl Programs {
@@ -78,8 +80,19 @@ impl Programs {
         #[cfg(test)]
         if let Some(fake) = &self.0 {
             let argv: Vec<String> = argv.iter().map(|arg| arg.to_string()).collect();
+            let hang = {
+                let mut fake = fake.lock().unwrap();
+                fake.ran.push(argv.join(" "));
+                fake.hang
+                    .as_ref()
+                    .filter(|(part, _)| argv.iter().any(|arg| arg.contains(part)))
+                    .map(|(_, began)| began.clone())
+            };
+            if let Some(began) = hang {
+                began.notify_one();
+                std::future::pending::<()>().await;
+            }
             let mut fake = fake.lock().unwrap();
-            fake.ran.push(argv.join(" "));
             let output = (fake.answer)(&argv, options.input.as_deref().unwrap_or_default())?;
             return match options.check && output.returncode != 0 {
                 true => Err(Error::new("CalledProcessError", "a program failed")),
@@ -130,7 +143,14 @@ impl Programs {
         Self(Some(Arc::new(Mutex::new(Fake {
             answer: Box::new(answer),
             ran: vec![],
+            hang: None,
         }))))
+    }
+
+    /// A run whose command line contains `part` never ends by itself; `began` is told when it started.
+    pub fn hang(&self, part: &str, began: Arc<tokio::sync::Notify>) {
+        let fake = self.0.as_ref().expect("a fake");
+        fake.lock().unwrap().hang = Some((part.to_owned(), began));
     }
 
     /// The command lines since the last call.
