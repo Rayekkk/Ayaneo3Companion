@@ -111,6 +111,67 @@ fn a_firmware_that_keeps_tm_mode_loses_its_power_three_times_only() {
     assert_eq!(console.state("tm_guard_recoveries"), 1);
 }
 
+/// Byte 18 = 0 is between two modes: it is neither an exit from TM mode nor a settled custom mode.
+#[test]
+fn a_transient_zero_report_does_not_end_the_tm_exit_or_reset_the_cycle_limit() {
+    let console = Console::new();
+    console.press_tm();
+    console.firmware.lock().stubborn = true;
+    let cycles = || {
+        let records = console.env.diag.records();
+        records
+            .iter()
+            .filter(|r| r["event"] == "controller_power_cycle")
+            .count()
+    };
+    let mut ticks = 0;
+    while cycles() < 3 {
+        let wait = console.tick();
+        console.env.clock.advance(wait);
+        ticks += 1;
+        assert!(ticks < 2000);
+    }
+    // After the third cycle the controller is back in TM mode (3). The exit attempt then sees 0, the next look sees
+    // 0 again, and the controller reports TM mode (3) once more.
+    let fakes = console.firmware.clone();
+    let mut scripted = false;
+    console.firmware.lock().during = Some(Box::new(move |frame| {
+        if frame[4] == 0x0A && !scripted {
+            scripted = true;
+            fakes.lock().modes = VecDeque::from([0, 0, 3]);
+        }
+    }));
+    let wait = console.tick();
+    console.env.clock.advance(wait);
+    assert_eq!(
+        console.state("tm_guard_recoveries"),
+        0,
+        "a transient 0 is no exit from TM mode"
+    );
+    console.run_for(120);
+    let stuck = "Could not leave TM mode; press TM until the light is white";
+    assert_eq!(
+        console.state("tm_guard_status"),
+        stuck,
+        "the guard gives up after the third cycle"
+    );
+    assert_eq!(cycles(), 3, "the transient 0 did not reset the cycle limit");
+    // The same reports during an ordinary look at a controller that already gave up, with no exit attempt between.
+    console.firmware.lock().during = None;
+    console.firmware.lock().modes = VecDeque::from([0, 0, 3]);
+    console.run_for(120);
+    assert_eq!(
+        console.state("tm_guard_status"),
+        stuck,
+        "the guard still gives up after the transient 0"
+    );
+    assert_eq!(
+        cycles(),
+        3,
+        "a transient 0 seen by the monitor did not reset the cycle limit"
+    );
+}
+
 #[test]
 fn an_arrow_left_held_is_freed_by_a_loss_of_power_but_one_of_another_keyboard_is_real() {
     let console = chosen();

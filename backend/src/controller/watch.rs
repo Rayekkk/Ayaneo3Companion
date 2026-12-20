@@ -377,8 +377,8 @@ impl Session<'_> {
             self.power_cycle()?;
             return Ok(Found::Cycled);
         }
-        self.memory.tm.settled();
         if report.settled() {
+            self.memory.tm.settled();
             // power it got for a module is no power cycle for a TM press that comes later
             self.memory.tm.switched();
         }

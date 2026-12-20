@@ -289,7 +289,7 @@ impl<'a> Session<'a> {
         for delay in PATIENCE {
             op.pause(delay)?;
             let answer = talk.exchange(&CHECK, ANSWER, ATTEMPTS)?;
-            if let Some(answer) = answer.filter(|answer| !Report(answer).in_tm_mode()) {
+            if let Some(answer) = answer.filter(|answer| Report(answer).settled()) {
                 self.memory.tm.switched();
                 self.reset_stale_pad(wait)?;
                 return Ok(answer);

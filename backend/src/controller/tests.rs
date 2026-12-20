@@ -45,6 +45,8 @@ pub struct Firmware {
     diag: crate::diag::Diag,
     /// Byte 18 of the report.
     mode: u8,
+    /// Byte 18 of the next check reports, until empty.
+    modes: VecDeque<u8>,
     report: [u8; 64],
     table: HashMap<u8, [u8; 3]>,
     sent: Vec<Frame>,
@@ -97,7 +99,7 @@ impl Firmware {
         match frame[4] {
             0x08 => {
                 answer.copy_from_slice(&self.report);
-                answer[18] = self.mode;
+                answer[18] = self.modes.pop_front().unwrap_or(self.mode);
                 if self.latches > 0 {
                     self.latches -= 1;
                     answer[19] = 0x02;
@@ -242,6 +244,7 @@ impl Console {
             clock: env.clock.clone(),
             diag: env.diag.clone(),
             mode: 2,
+            modes: VecDeque::new(),
             report,
             table: HashMap::new(),
             sent: vec![],
