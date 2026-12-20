@@ -1,0 +1,403 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
+
+//! Keeping the limits: the start, the charger, a wake, drift, the panel's values, and what 1.2.x saved.
+
+use super::super::control::Plan;
+use super::super::limits::Object;
+use super::*;
+
+fn performance() -> Value {
+    json!({"settings": limits("", [30, 43, 45], json!({"active_preset": "performance"}))})
+}
+
+#[test]
+fn a_start_is_over_before_the_first_program_and_the_loop_applies_at_once() {
+    run(async {
+        let bench = Bench::new().saved(performance());
+        bench.state().services = None; // not even an answer who owns the limits
+        let bench = bench.started().await;
+        assert_eq!(bench.state().asked, 0);
+        assert_eq!(bench.state().infos, 0);
+        let ready = bench.call("is_ready", json!([])).await;
+        assert_eq!(ready, json!({"ready": true, "error": ""}));
+        assert_eq!(bench.preset().as_deref(), Some("performance"));
+        bench.after(1.0).await;
+        assert_eq!(bench.limits(), [""; 0]);
+        bench.event("limits_apply_failed");
+        bench.state().services = Some((1, 0, "inactive"));
+        bench.after(6.0).await;
+        assert_eq!(bench.limits(), ["30/43/45"], "tried again after 5 s");
+        assert_eq!(
+            bench.event("limits_applied")["context"]["reason"],
+            "startup"
+        );
+        bench.after(30.0).await;
+        assert_eq!(bench.limits(), [""; 0]);
+        bench.unload().await;
+        assert_eq!(bench.preset(), None);
+        bench.charger(false);
+        bench.after(30.0).await;
+        assert_eq!(bench.limits(), [""; 0], "its loops ended");
+        bench.unload().await;
+    });
+}
+
+#[test]
+fn a_failed_target_is_tried_again_after_5_s_and_from_the_third_time_after_a_minute() {
+    run(async {
+        let bench = Bench::new().saved(performance()).ready().await;
+        bench.state().code = Some(1);
+        bench.charger(false);
+        let mut tries = vec![];
+        for second in 0..140 {
+            bench.pass_after(1).await;
+            if !bench.limits().is_empty() {
+                tries.push(second);
+            }
+        }
+        assert_eq!(tries, [0, 5, 10, 70, 130]);
+        bench.charger(true);
+        bench.pass_after(1).await;
+        assert_eq!(bench.limits(), ["30/43/45"], "another target does not wait");
+    });
+}
+
+/// Until the battery's ceilings are written the console can turn off under load.
+#[test]
+fn an_unplugged_charger_is_followed_within_a_second() {
+    run(async {
+        let bench = Bench::new().saved(performance()).started().await;
+        bench.after(3.0).await;
+        bench.wrote();
+        bench.charger(false);
+        bench.after(1.25).await;
+        assert_eq!(bench.limits()[0], "30/35/40");
+        assert_eq!(bench.state().smu, [30.0, 35.0, 40.0]);
+        assert_eq!(bench.sent("power_source"), [json!({"ac": false})]);
+        assert_eq!(bench.event("limits_applied")["context"]["sppt"], 43);
+        bench.unload().await;
+    });
+}
+
+/// 1.5.0 wrote once after a wake, and looked several times only after a charger change.
+#[test]
+fn a_charger_change_and_a_wake_are_followed_by_four_more_looks() {
+    for wake in [false, true] {
+        run(async {
+            let bench = Bench::new().saved(performance());
+            bench.state().readback = false;
+            let bench = bench.started().await;
+            bench.after(3.0).await;
+            bench.wrote();
+            match wake {
+                true => bench.env.clock.sleep_until(Some(Duration::from_secs(600))),
+                false => bench.charger(false),
+            }
+            bench.after(14.0).await;
+            let written = if wake { "30/43/45" } else { "30/35/40" };
+            assert_eq!(bench.limits(), [written; 5], "wake: {wake}");
+            bench.after(60.0).await;
+            assert_eq!(bench.limits(), [""; 0]);
+            bench.unload().await;
+        });
+    }
+}
+
+/// 1.5.0 kept a read for 15 s, so what the firmware did after the first look stayed unseen that long.
+#[test]
+fn what_the_firmware_does_late_is_seen_by_the_next_look() {
+    run(async {
+        let bench = Bench::new().saved(performance()).started().await;
+        bench.after(3.0).await;
+        for wake in [false, true] {
+            match wake {
+                true => bench.env.clock.sleep_until(Some(Duration::from_secs(600))),
+                false => bench.charger(false),
+            }
+            bench.after(1.75).await;
+            bench.wrote();
+            for late in 0..3 {
+                bench.state().smu[0] = 28.0;
+                bench.after([1.5, 3.5, 7.0][late]).await;
+                assert_eq!(bench.state().smu[0], 30.0, "wake {wake}, {late}");
+                assert_eq!(bench.limits().len(), 1);
+            }
+            bench.after(10.0).await;
+            assert_eq!(bench.limits(), [""; 0], "agreeing limits are not written");
+        }
+        bench.unload().await;
+    });
+}
+
+#[test]
+fn each_pass_sees_the_drift_of_the_last_five_seconds() {
+    run(async {
+        let bench = Bench::new().saved(performance()).ready().await;
+        for _ in 0..3 {
+            bench.pass_after(5).await;
+            assert_eq!(bench.limits(), [""; 0]);
+            bench.state().smu[0] = 28.0;
+            bench.pass_after(5).await;
+            assert_eq!(bench.limits(), ["30/43/45"]);
+        }
+        bench.state().smu[0] = 29.2;
+        bench.pass_after(5).await;
+        assert_eq!(bench.limits(), [""; 0], "within a watt");
+    });
+    run(async {
+        let bench = Bench::new().saved(performance());
+        bench.state().readback = false;
+        let bench = bench.ready().await;
+        bench.state().smu[0] = 28.0;
+        bench.pass_after(5).await;
+        assert_eq!(bench.limits(), [""; 0], "it cannot be seen");
+    });
+}
+
+#[test]
+fn a_limit_the_smu_does_not_keep_is_left_after_three_tries_until_it_moves() {
+    run(async {
+        let bench = Bench::new().saved(performance()).ready().await;
+        let stuck = |at: f64| {
+            let machine = bench.machine.clone();
+            bench.state().smu[1] = at;
+            bench.state().hook = Some(Box::new(move |what| {
+                if what.ends_with("--info") {
+                    machine.state().smu[1] = at;
+                }
+            }));
+        };
+        stuck(40.0);
+        for _ in 0..8 {
+            bench.pass_after(5).await;
+        }
+        assert_eq!(bench.limits(), ["30/43/45"; 3]);
+        stuck(35.0);
+        for _ in 0..8 {
+            bench.pass_after(5).await;
+        }
+        assert_eq!(bench.limits().len(), 3);
+        bench.state().hook = None;
+        bench.state().smu[1] = 43.0;
+        bench.pass_after(5).await;
+        bench.state().smu[1] = 35.0;
+        bench.pass_after(5).await;
+        assert_eq!(bench.limits().len(), 1);
+    });
+}
+
+/// One decision goes by one read of the charger; what changes meanwhile is the next one's.
+#[test]
+fn a_charger_that_leaves_during_a_write_is_followed_by_another() {
+    run(async {
+        let bench = Bench::new().saved(performance()).started().await;
+        bench.after(3.0).await;
+        bench.wrote();
+        let path = bench.root.0.join(ONLINE);
+        bench.state().hook = Some(Box::new(move |what| {
+            if what.starts_with("busctl") {
+                std::fs::write(&path, "0").unwrap();
+            }
+        }));
+        bench.call("reapply", json!([])).await;
+        assert_eq!(bench.limits(), ["30/43/45"]);
+        bench.after(1.25).await;
+        assert_eq!(bench.limits()[0], "30/35/40");
+        bench.unload().await;
+    });
+}
+
+#[test]
+fn a_change_seen_during_another_write_still_gets_its_own() {
+    run(async {
+        let bench = Bench::new().saved(performance()).ready().await;
+        let control = &bench.tdp.control;
+        let now = control.now(&bench.op).await.unwrap();
+        let state = control.saved.settings().unwrap();
+        let plan = Plan::of(&state, &Object::new(), &now);
+        bench.charger(false);
+        control.note(&bench.op, false);
+        let applied = control.apply_and_keep(&bench.op, state, &plan, &now, None);
+        assert!(applied.await.unwrap().success);
+        assert_eq!(bench.limits(), ["30/43/45"]);
+        bench.state().readback = false;
+        bench.pass().await;
+        assert_eq!(bench.limits(), ["30/35/40"]);
+    });
+}
+
+#[test]
+fn a_write_during_the_looks_is_the_one_they_keep() {
+    run(async {
+        let bench = Bench::new().saved(performance());
+        bench.state().readback = false;
+        let bench = bench.started().await;
+        bench.after(3.0).await;
+        bench.charger(false);
+        bench.after(2.0).await;
+        bench.wrote();
+        bench
+            .call("apply_tdp", new("", [10, 15, 20], "silent"))
+            .await;
+        bench.after(14.0).await;
+        let wrote = bench.limits();
+        assert!(
+            wrote.len() >= 3 && wrote.iter().all(|w| w == "10/15/20"),
+            "{wrote:?}"
+        );
+        bench.unload().await;
+    });
+}
+
+#[test]
+fn the_panels_values_are_sent_while_it_is_open_and_as_old_as_their_read() {
+    run(async {
+        let bench = Bench::new().saved(performance()).started().await;
+        bench.after(6.0).await;
+        assert_eq!(bench.sent("tdp_info"), [json!(null); 0]);
+        bench.call("set_panel_active", json!([true])).await;
+        if cfg!(unix) {
+            let rapl = "sys/class/powercap/intel-rapl:0";
+            bench.root.write(&format!("{rapl}/name"), "package-0\n");
+            bench.root.write(&format!("{rapl}/energy_uj"), "1000\n");
+        }
+        bench.after(2.25).await;
+        let values = json!({"spl_limit": 30.0, "fppt_limit": 45.0, "sppt_limit": 43.0, "source": "ryzenadj"});
+        let sent = bench.sent("tdp_info");
+        assert_eq!(sent[0], json!({"ok": true, "values": values}));
+        bench.state().infos = 0;
+        bench.after(40.0).await;
+        let infos = bench.state().infos;
+        assert!(infos <= 14, "{infos}");
+        let mut oldest = 0.0f64;
+        for _ in 0..12 {
+            bench.after(0.5).await;
+            let info = bench.call("get_tdp_info", json!([])).await;
+            assert_eq!(info["values"]["spl_limit"], 30.0, "{info}");
+            oldest = oldest.max(info["sample_age_seconds"].as_f64().unwrap());
+        }
+        // 1.5.0 counted from the last look at its copy, so never more than 2 s
+        assert!((2.5..5.5).contains(&oldest), "{oldest}");
+        bench.after(90.0).await;
+        let sent = bench.sent("tdp_info").len();
+        bench.after(10.0).await;
+        assert_eq!(bench.sent("tdp_info").len(), sent, "its lease is over");
+        let info = bench.call("get_tdp_info", json!([])).await;
+        assert_eq!(info["values"], json!({}));
+        assert!(info["sample_age_seconds"].as_f64().unwrap() > 6.0);
+        bench.unload().await;
+    });
+}
+
+#[test]
+fn the_fan_hears_the_preset_that_runs() {
+    run(async {
+        let mut profile = game_with_ac();
+        profile["preset"] = json!("silent");
+        profile["ac_preset"] = json!("performance");
+        let mut settings = global();
+        settings["active_preset"] = json!("balanced");
+        let saved = json!({"settings": settings, "game_profiles": {"7": profile}});
+        let bench = Bench::new().saved(saved).ready().await;
+        assert_eq!(bench.preset().as_deref(), Some("balanced"));
+        bench.play("7");
+        bench.pass_after(5).await;
+        assert_eq!(bench.preset().as_deref(), Some("performance"));
+        bench.charger(false);
+        bench.pass_after(5).await;
+        assert_eq!(bench.preset().as_deref(), Some("silent"));
+        let odd = new("7", [9, 9, 9], "max");
+        bench.call("apply_tdp", odd).await;
+        assert_eq!(bench.preset(), None, "not one of the fan's");
+    });
+}
+
+#[test]
+fn what_1_2_saved_is_taken_over_once() {
+    let old = json!({
+        "tdp": {"spl": 30, "sppt": 32, "fppt": 35},
+        "tdp_preset": "Performance",
+        "cpu_boost": false,
+        "game_profiles": {
+            "100": {"spl": 8, "sppt": 10, "fppt": 12, "preset": "Low power"},
+            "200": {"spl": 5, "sppt": 8, "fppt": 10, "preset": "Minimum"},
+            "300": {"spl": 32, "sppt": 35, "fppt": 37, "preset": "Max"},
+            "bad id!": {"spl": 15, "sppt": 18, "fppt": 25, "preset": "Balanced"},
+            "400": "corrupt",
+        },
+        "controller": {"brightness": 40},
+    });
+    let start = async |bench: &Bench| {
+        bench.env.saved.load();
+        bench.start().await.unwrap();
+        bench.unload().await;
+    };
+    run(async {
+        let bench = Bench::new();
+        bench.root.write("settings/settings.json", old.to_string());
+        start(&bench).await;
+        let file = bench.file();
+        assert_eq!(mw(&file["settings"], ""), [30, 43, 45]);
+        assert_eq!(file["settings"]["active_preset"], "performance");
+        assert_eq!(file["settings"]["cpu_boost_enabled"], false);
+        let profiles = file["game_profiles"].as_object().unwrap();
+        let read = profiles
+            .iter()
+            .map(|(id, p)| (&**id, mw(p, ""), p["preset"].as_str().unwrap()));
+        let expected = [
+            ("100", [10, 15, 20], "silent"),
+            ("200", [5, 8, 10], "custom"),
+            ("300", [30, 35, 37], "custom"),
+        ];
+        assert_eq!(Vec::from_iter(read), expected);
+        // 1.2.x may have written CPU Boost
+        assert_eq!(
+            file["baseline"],
+            json!({"pending": true, "after_boot": "boot-1"})
+        );
+        let rest: Value = serde_json::from_str(&bench.root.read("settings/settings.json")).unwrap();
+        assert_eq!(rest, json!({"controller": {"brightness": 40}}));
+    });
+    run(async {
+        let bench = Bench::new().with(json!({}));
+        bench.root.write("settings/settings.json", old.to_string());
+        start(&bench).await;
+        assert_eq!(
+            mw(&bench.file()["settings"], ""),
+            [25, 28, 35],
+            "it has its own"
+        );
+    });
+    run(async {
+        // damaged, and what can be read of its copy is not taken for the user's choice
+        let bench = Bench::new();
+        bench
+            .root
+            .write("settings/settings.json", &old.to_string()[..40]);
+        start(&bench).await;
+        assert_eq!(bench.file(), json!({"baseline": {"pending": true}}));
+    });
+}
+
+#[test]
+fn lost_settings_stop_the_module_and_are_not_written_over() {
+    run(async {
+        let bench = Bench::new();
+        bench.root.write(FILE, "{\"settings\": ");
+        let error = bench.start().await.unwrap_err();
+        assert!(error.is_refusal());
+        let text = "TDP settings recovery failed; saved power controls were left untouched. ";
+        assert!(error.message().starts_with(text), "{error}");
+        let ready = bench.call("is_ready", json!([])).await;
+        assert_eq!(ready, json!({"ready": false, "error": error.message()}));
+        assert!(
+            bench
+                .refusal("get_settings", json!([]))
+                .await
+                .starts_with(text)
+        );
+        assert!(bench.uninstall().await.is_err());
+        assert_eq!(bench.wrote(), [""; 0]);
+    });
+}

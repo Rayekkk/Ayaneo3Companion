@@ -25,6 +25,7 @@ mod fan;
 mod later;
 mod power;
 mod rpcs;
+mod tdp;
 mod updates;
 
 use std::process::exit;
@@ -58,7 +59,7 @@ fn modules(env: &Env) -> Vec<Rc<dyn Module>> {
         Rc::new(later::Later), // controller
         Rc::new(audio::Audio::new(env)),
         Rc::new(display::Display::new(env)),
-        Rc::new(later::Later), // tdp
+        Rc::new(tdp::Tdp::new(env)),
         Rc::new(fan::Fan::new(env)),
     ]
 }
