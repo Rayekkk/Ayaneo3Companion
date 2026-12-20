@@ -7,7 +7,8 @@
 
 Every entry is {"in": [...], "out": value} or {"in": [...], "error": "Type: text"}; bytes are lower-case hex. The
 Rust code is compared with these, byte for byte: the controller's frames and button table, the fan curve rules and
-the percent/PWM arithmetic, the power limits' clamping, the EDID's HDR peak. Nothing here talks to hardware.
+the percent/PWM arithmetic, the power limits' clamping, the EDID's HDR peak, the speaker calibration variable. Nothing
+here talks to hardware.
 """
 
 import json
@@ -34,8 +35,10 @@ def load(folder: Path):
     decky.logger = logging.getLogger("vectors")
     sys.modules["decky"] = sys.modules["decky_plugin"] = decky
     sys.path.insert(0, str(folder))
-    import active_app, controller_backend, diagnostics, display_backend, ec_backend, fan_hwmon, fan_policy, tdp_backend  # noqa: E401
-    return active_app, diagnostics, controller_backend, ec_backend, fan_hwmon, fan_policy, tdp_backend, display_backend
+    import active_app, audio_backend, controller_backend, diagnostics, display_backend, ec_backend, fan_hwmon  # noqa: E401
+    import fan_policy, tdp_backend  # noqa: E401
+    return (active_app, diagnostics, controller_backend, ec_backend, fan_hwmon, fan_policy, tdp_backend, display_backend,
+            audio_backend)
 
 
 def plain(value):
@@ -106,8 +109,46 @@ def edids():
     ]
 
 
+def audio(ab):
+    time_ns = 1_766_230_953_123_456_789
+    ab.time = types.SimpleNamespace(time_ns=lambda: time_ns)
+    header, record = ab.AUDIO_EFI_HEADER, ab.AUDIO_EFI_RECORD
+
+    def blob(attributes=7, size=ab.AUDIO_EFI_PAYLOAD_SIZE, count=2, first=(0x1111, 123, 21, 1, 11952),
+             second=(0xFEDCBA9876543210, 456, -5, 1, 11531)):
+        return attributes.to_bytes(4, "little") + header.pack(size, count) + record.pack(*first) + record.pack(*second)
+    good = blob()
+    broken = [b"", good[:-1], good + b"\0", blob(attributes=3), blob(size=47), blob(count=1), blob(count=3),
+              blob(first=(0, 123, 21, 1, 11952)), blob(first=(1, 0, 21, 1, 11952)), blob(second=(1, 2, 21, 0, 11952)),
+              blob(second=(1, 2, 21, 2, 11952)), blob(second=(1, 2, 21, 1, 0))]
+    values = [(11956, 11477), (4096, 32767), (4095, 11477), (11956, 32768), (0, 0), (65536 + 5000, 11477)]
+
+    def register_value(text):
+        ab._audio_i2c_bus = lambda: "1"
+        ab.dk_process = types.SimpleNamespace(
+            run=lambda *_, **__: types.SimpleNamespace(returncode=0, stdout=text, stderr=""))
+        return ab._read_audio_dsp_register("0x40", 0)
+
+    def plausible(value, old):  # the check inside perform_audio_recalibration
+        return not abs(value - old) > max(2048, round(old * 0.25))
+    return {
+        "time_ns": time_ns, "sample": good.hex(), "addresses": [address for _, address in ab.AUDIO_AMPLIFIERS],
+        "coefficients": [ab.AUDIO_CALIBRATION_URL, ab.AUDIO_CALIBRATION_SHA256],
+        "registers": {name: ab._i2c_register_arguments("", at) for name, at in ab.AUDIO_DSP_REGISTERS.items()},
+        "decode": [entry(ab._decode_audio_efi, b) for b in [good, *broken]],
+        "build": [entry(ab._build_audio_efi, good, v, ab.AUDIO_CALIBRATION_AMBIENT) for v in values]
+                 + [entry(ab._build_audio_efi, broken[3], values[0], ab.AUDIO_CALIBRATION_AMBIENT)],
+        "register_value": [entry(register_value, t) for t in (
+            "0x00 0x00 0x2e 0xb0\n", "0X00 0x00 0x00 0x01", "0xff 0xff 0xff 0xff", "0x00 0x00 0x2e", "", "0 0 0 1",
+            "0x00 0x00 0x00 0x00 0x00", "0x00 0x00 0x00 0x100", "0x00 0xzz 0x00 0x00 0x07", "Error: 0x00 0x00 0x2e 0xb0")],
+        "plausible": [entry(plausible, value, old) for old in (1, 4096, 8190, 8192, 8194, 8198, 8202, 11952, 32767, 65535)
+                      for limit in [max(2048, round(old * 0.25))]
+                      for value in (old, old + limit, old + limit + 1, max(0, old - limit), max(0, old - limit - 1))],
+    }
+
+
 def main(folder: Path, target: Path):
-    app, diag, cb, ec, hw, fp, tdp, display = load(folder)
+    app, diag, cb, ec, hw, fp, tdp, display, ab = load(folder)
     configs = [None, {}, "x", {"vibration": "off"},
                {"vibration": "low", "rgb_mode": "pulse", "color": "ff8800", "brightness": 50, "ff_gain": 40},
                {"vibration": "medium", "rgb_mode": "rainbow", "color": "00ff00", "brightness": 100},
@@ -142,6 +183,7 @@ def main(folder: Path, target: Path):
             "script": {"text": display.LUA_SOURCE.read_bytes().hex(), "name": display.SCRIPT_NAME,
                        "older": sorted(display.LEGACY_DISPLAY_SCRIPT_SHA256)},
         },
+        "audio": audio(ab),
         "ec": {"registers": {k: getattr(ec, k) for k in dir(ec) if k.startswith("EC_") and isinstance(getattr(ec, k), int)}},
         "fan": {
             "valid_pct": [entry(fp.valid_pct, p) for p in (0, 5, 9, 10, 11, 15, 55, 100, 101, -1, True, 10.0, "10")],

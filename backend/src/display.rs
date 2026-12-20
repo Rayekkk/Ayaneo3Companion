@@ -468,7 +468,8 @@ impl Module for Display {
                 op.event(action).warning().error(error).log();
             };
             // first: a definition that was replaced is known by its copy
-            let copied = op.blocking(|op| crate::backups::migrate(op, &[script::BACKUPS]));
+            let copied =
+                op.blocking(|op| crate::backups::migrate(&op.env.root, &[script::BACKUPS]));
             if let Err(error) = copied.await {
                 warn("backup_migration_failed", &error);
             }

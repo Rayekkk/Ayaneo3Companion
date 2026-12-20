@@ -108,6 +108,632 @@
    }
   ]
  },
+ "audio": {
+  "addresses": [
+   "0x40",
+   "0x41"
+  ],
+  "build": [
+   {
+    "in": [
+     "07000000300000000200000011110000000000007b000000000000001501b02e1032547698badcfec801000000000000fb010b2d",
+     [
+      11956,
+      11477
+     ],
+     23
+    ],
+    "out": "07000000300000000200000011110000000000000731c4baa571dc011701b42e1032547698badcfe0731c4baa571dc011701d52c"
+   },
+   {
+    "in": [
+     "07000000300000000200000011110000000000007b000000000000001501b02e1032547698badcfec801000000000000fb010b2d",
+     [
+      4096,
+      32767
+     ],
+     23
+    ],
+    "out": "07000000300000000200000011110000000000000731c4baa571dc01170100101032547698badcfe0731c4baa571dc011701ff7f"
+   },
+   {
+    "error": "RuntimeError: measured speaker resistance is outside the safe range",
+    "in": [
+     "07000000300000000200000011110000000000007b000000000000001501b02e1032547698badcfec801000000000000fb010b2d",
+     [
+      4095,
+      11477
+     ],
+     23
+    ]
+   },
+   {
+    "error": "RuntimeError: measured speaker resistance is outside the safe range",
+    "in": [
+     "07000000300000000200000011110000000000007b000000000000001501b02e1032547698badcfec801000000000000fb010b2d",
+     [
+      11956,
+      32768
+     ],
+     23
+    ]
+   },
+   {
+    "error": "RuntimeError: measured speaker resistance is outside the safe range",
+    "in": [
+     "07000000300000000200000011110000000000007b000000000000001501b02e1032547698badcfec801000000000000fb010b2d",
+     [
+      0,
+      0
+     ],
+     23
+    ]
+   },
+   {
+    "error": "RuntimeError: measured speaker resistance is outside the safe range",
+    "in": [
+     "07000000300000000200000011110000000000007b000000000000001501b02e1032547698badcfec801000000000000fb010b2d",
+     [
+      70536,
+      11477
+     ],
+     23
+    ]
+   },
+   {
+    "error": "RuntimeError: unexpected audio calibration EFI header",
+    "in": [
+     "03000000300000000200000011110000000000007b000000000000001501b02e1032547698badcfec801000000000000fb010b2d",
+     [
+      11956,
+      11477
+     ],
+     23
+    ]
+   }
+  ],
+  "coefficients": [
+   "https://raw.githubusercontent.com/hhd-dev/hwfirm/master/cirrus/cs35l41-dsp1-spk-cali-1f660105-spkid1.bin",
+   "966262929355aeaf01e0a4c193d3be1e23443a59438b71e3d8daefe2fc6d4f59"
+  ],
+  "decode": [
+   {
+    "in": [
+     "07000000300000000200000011110000000000007b000000000000001501b02e1032547698badcfec801000000000000fb010b2d"
+    ],
+    "out": [
+     [
+      4369,
+      123,
+      21,
+      1,
+      11952
+     ],
+     [
+      18364758544493064720,
+      456,
+      -5,
+      1,
+      11531
+     ]
+    ]
+   },
+   {
+    "error": "RuntimeError: unexpected audio calibration EFI size: 0",
+    "in": [
+     ""
+    ]
+   },
+   {
+    "error": "RuntimeError: unexpected audio calibration EFI size: 51",
+    "in": [
+     "07000000300000000200000011110000000000007b000000000000001501b02e1032547698badcfec801000000000000fb010b"
+    ]
+   },
+   {
+    "error": "RuntimeError: unexpected audio calibration EFI size: 53",
+    "in": [
+     "07000000300000000200000011110000000000007b000000000000001501b02e1032547698badcfec801000000000000fb010b2d00"
+    ]
+   },
+   {
+    "error": "RuntimeError: unexpected audio calibration EFI header",
+    "in": [
+     "03000000300000000200000011110000000000007b000000000000001501b02e1032547698badcfec801000000000000fb010b2d"
+    ]
+   },
+   {
+    "error": "RuntimeError: unexpected audio calibration EFI header",
+    "in": [
+     "070000002f0000000200000011110000000000007b000000000000001501b02e1032547698badcfec801000000000000fb010b2d"
+    ]
+   },
+   {
+    "error": "RuntimeError: unexpected audio calibration EFI header",
+    "in": [
+     "07000000300000000100000011110000000000007b000000000000001501b02e1032547698badcfec801000000000000fb010b2d"
+    ]
+   },
+   {
+    "error": "RuntimeError: unexpected audio calibration EFI header",
+    "in": [
+     "07000000300000000300000011110000000000007b000000000000001501b02e1032547698badcfec801000000000000fb010b2d"
+    ]
+   },
+   {
+    "error": "RuntimeError: invalid audio calibration EFI record 0",
+    "in": [
+     "07000000300000000200000000000000000000007b000000000000001501b02e1032547698badcfec801000000000000fb010b2d"
+    ]
+   },
+   {
+    "error": "RuntimeError: invalid audio calibration EFI record 0",
+    "in": [
+     "070000003000000002000000010000000000000000000000000000001501b02e1032547698badcfec801000000000000fb010b2d"
+    ]
+   },
+   {
+    "error": "RuntimeError: invalid audio calibration EFI record 1",
+    "in": [
+     "07000000300000000200000011110000000000007b000000000000001501b02e010000000000000002000000000000001500b02e"
+    ]
+   },
+   {
+    "error": "RuntimeError: invalid audio calibration EFI record 1",
+    "in": [
+     "07000000300000000200000011110000000000007b000000000000001501b02e010000000000000002000000000000001502b02e"
+    ]
+   },
+   {
+    "error": "RuntimeError: invalid audio calibration EFI record 1",
+    "in": [
+     "07000000300000000200000011110000000000007b000000000000001501b02e0100000000000000020000000000000015010000"
+    ]
+   }
+  ],
+  "plausible": [
+   {
+    "in": [
+     1,
+     1
+    ],
+    "out": true
+   },
+   {
+    "in": [
+     2049,
+     1
+    ],
+    "out": true
+   },
+   {
+    "in": [
+     2050,
+     1
+    ],
+    "out": false
+   },
+   {
+    "in": [
+     0,
+     1
+    ],
+    "out": true
+   },
+   {
+    "in": [
+     0,
+     1
+    ],
+    "out": true
+   },
+   {
+    "in": [
+     4096,
+     4096
+    ],
+    "out": true
+   },
+   {
+    "in": [
+     6144,
+     4096
+    ],
+    "out": true
+   },
+   {
+    "in": [
+     6145,
+     4096
+    ],
+    "out": false
+   },
+   {
+    "in": [
+     2048,
+     4096
+    ],
+    "out": true
+   },
+   {
+    "in": [
+     2047,
+     4096
+    ],
+    "out": false
+   },
+   {
+    "in": [
+     8190,
+     8190
+    ],
+    "out": true
+   },
+   {
+    "in": [
+     10238,
+     8190
+    ],
+    "out": true
+   },
+   {
+    "in": [
+     10239,
+     8190
+    ],
+    "out": false
+   },
+   {
+    "in": [
+     6142,
+     8190
+    ],
+    "out": true
+   },
+   {
+    "in": [
+     6141,
+     8190
+    ],
+    "out": false
+   },
+   {
+    "in": [
+     8192,
+     8192
+    ],
+    "out": true
+   },
+   {
+    "in": [
+     10240,
+     8192
+    ],
+    "out": true
+   },
+   {
+    "in": [
+     10241,
+     8192
+    ],
+    "out": false
+   },
+   {
+    "in": [
+     6144,
+     8192
+    ],
+    "out": true
+   },
+   {
+    "in": [
+     6143,
+     8192
+    ],
+    "out": false
+   },
+   {
+    "in": [
+     8194,
+     8194
+    ],
+    "out": true
+   },
+   {
+    "in": [
+     10242,
+     8194
+    ],
+    "out": true
+   },
+   {
+    "in": [
+     10243,
+     8194
+    ],
+    "out": false
+   },
+   {
+    "in": [
+     6146,
+     8194
+    ],
+    "out": true
+   },
+   {
+    "in": [
+     6145,
+     8194
+    ],
+    "out": false
+   },
+   {
+    "in": [
+     8198,
+     8198
+    ],
+    "out": true
+   },
+   {
+    "in": [
+     10248,
+     8198
+    ],
+    "out": true
+   },
+   {
+    "in": [
+     10249,
+     8198
+    ],
+    "out": false
+   },
+   {
+    "in": [
+     6148,
+     8198
+    ],
+    "out": true
+   },
+   {
+    "in": [
+     6147,
+     8198
+    ],
+    "out": false
+   },
+   {
+    "in": [
+     8202,
+     8202
+    ],
+    "out": true
+   },
+   {
+    "in": [
+     10252,
+     8202
+    ],
+    "out": true
+   },
+   {
+    "in": [
+     10253,
+     8202
+    ],
+    "out": false
+   },
+   {
+    "in": [
+     6152,
+     8202
+    ],
+    "out": true
+   },
+   {
+    "in": [
+     6151,
+     8202
+    ],
+    "out": false
+   },
+   {
+    "in": [
+     11952,
+     11952
+    ],
+    "out": true
+   },
+   {
+    "in": [
+     14940,
+     11952
+    ],
+    "out": true
+   },
+   {
+    "in": [
+     14941,
+     11952
+    ],
+    "out": false
+   },
+   {
+    "in": [
+     8964,
+     11952
+    ],
+    "out": true
+   },
+   {
+    "in": [
+     8963,
+     11952
+    ],
+    "out": false
+   },
+   {
+    "in": [
+     32767,
+     32767
+    ],
+    "out": true
+   },
+   {
+    "in": [
+     40959,
+     32767
+    ],
+    "out": true
+   },
+   {
+    "in": [
+     40960,
+     32767
+    ],
+    "out": false
+   },
+   {
+    "in": [
+     24575,
+     32767
+    ],
+    "out": true
+   },
+   {
+    "in": [
+     24574,
+     32767
+    ],
+    "out": false
+   },
+   {
+    "in": [
+     65535,
+     65535
+    ],
+    "out": true
+   },
+   {
+    "in": [
+     81919,
+     65535
+    ],
+    "out": true
+   },
+   {
+    "in": [
+     81920,
+     65535
+    ],
+    "out": false
+   },
+   {
+    "in": [
+     49151,
+     65535
+    ],
+    "out": true
+   },
+   {
+    "in": [
+     49150,
+     65535
+    ],
+    "out": false
+   }
+  ],
+  "register_value": [
+   {
+    "in": [
+     "0x00 0x00 0x2e 0xb0\n"
+    ],
+    "out": 11952
+   },
+   {
+    "in": [
+     "0X00 0x00 0x00 0x01"
+    ],
+    "out": 1
+   },
+   {
+    "in": [
+     "0xff 0xff 0xff 0xff"
+    ],
+    "out": 4294967295
+   },
+   {
+    "error": "RuntimeError: invalid amplifier response at 0x40: 0x00 0x00 0x2e",
+    "in": [
+     "0x00 0x00 0x2e"
+    ]
+   },
+   {
+    "error": "RuntimeError: invalid amplifier response at 0x40: ",
+    "in": [
+     ""
+    ]
+   },
+   {
+    "error": "RuntimeError: invalid amplifier response at 0x40: 0 0 0 1",
+    "in": [
+     "0 0 0 1"
+    ]
+   },
+   {
+    "error": "RuntimeError: invalid amplifier response at 0x40: 0x00 0x00 0x00 0x00 0x00",
+    "in": [
+     "0x00 0x00 0x00 0x00 0x00"
+    ]
+   },
+   {
+    "error": "RuntimeError: invalid amplifier response at 0x40: 0x00 0x00 0x00 0x100",
+    "in": [
+     "0x00 0x00 0x00 0x100"
+    ]
+   },
+   {
+    "in": [
+     "0x00 0xzz 0x00 0x00 0x07"
+    ],
+    "out": 7
+   },
+   {
+    "in": [
+     "Error: 0x00 0x00 0x2e 0xb0"
+    ],
+    "out": 11952
+   }
+  ],
+  "registers": {
+   "ambient": [
+    "0x02",
+    "0x80",
+    "0x02",
+    "0x6c"
+   ],
+   "cal_r": [
+    "0x02",
+    "0x80",
+    "0x02",
+    "0x68"
+   ],
+   "checksum": [
+    "0x02",
+    "0x80",
+    "0x02",
+    "0x74"
+   ],
+   "status": [
+    "0x02",
+    "0x80",
+    "0x02",
+    "0x70"
+   ]
+  },
+  "sample": "07000000300000000200000011110000000000007b000000000000001501b02e1032547698badcfec801000000000000fb010b2d",
+  "time_ns": 1766230953123456789
+ },
  "controller": {
   "aya_check_custom_save": {
    "check": "0000000008000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",

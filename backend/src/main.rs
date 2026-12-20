@@ -15,6 +15,7 @@
 // cfg_attr(not(target_os = "linux"), ...)
 #![allow(dead_code, unused_imports)]
 
+mod audio;
 mod backups;
 mod core;
 mod diag;
@@ -52,7 +53,7 @@ fn modules(env: &Env) -> Vec<Rc<dyn Module>> {
     vec![
         Rc::new(power::Power::new(env)),
         Rc::new(later::Later), // controller
-        Rc::new(later::Later), // audio
+        Rc::new(audio::Audio::new(env)),
         Rc::new(display::Display::new(env)),
         Rc::new(later::Later), // tdp
         Rc::new(later::Later), // fan

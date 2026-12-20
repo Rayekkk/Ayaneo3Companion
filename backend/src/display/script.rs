@@ -10,7 +10,7 @@ use std::time::{Duration, SystemTime};
 use dk::Error;
 
 use super::user_file;
-use crate::backups::{self, private_dir};
+use crate::backups;
 use crate::core::device::processes;
 use crate::core::root::read_text;
 use crate::core::store::{Replace, write_file};
@@ -153,7 +153,7 @@ pub fn keep(op: &Op, data: &[u8]) -> Result<(), Error> {
     let stamp = dk::time::iso(dk::time::now_secs());
     let stamp = stamp.replace(['-', ':', 'Z'], "").replace('T', "-");
     let name = format!("{NAME}-{stamp}-{}.bak", &dk::fs::sha256(data)[..12]);
-    let copy = private_dir(op, BACKUPS)?.join(name);
+    let copy = backups::folder(&op.env.root, BACKUPS)?.join(name);
     let how = Replace {
         strict_sync: true, // it is the only copy from here on
         ..Replace::default()
