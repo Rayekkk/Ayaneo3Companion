@@ -13,6 +13,7 @@ import { colors, infoRow, notify as toast, openWindow } from "@rayek/deckykit/fr
 import { curveName as title, editPoint, fanStatus, nudgeSpeed, pctForRpm, pointText, saveLabel, speedText,
   type Curve, type FanLimits } from "./fan_model";
 
+/** @public The panel tests read the compiled module's exports. */
 export type { Curve };
 export interface FanState {
   supported: boolean; error: string; active_curve: string;
@@ -61,6 +62,7 @@ const fanReadingLabel = (state?: FanState, now = Date.now()) => {
       !Number.isFinite(r.apu_temperature) || !Number.isInteger(r.rpm)) return "APU — · — RPM";
   return `APU ${r.apu_temperature!.toFixed(1)}°C · ${r.rpm} RPM`;
 };
+/** @public The panel tests read the compiled module's exports. */
 export { editPoint, fanStatus, nudgeSpeed };
 const fanMode = (state?: FanState) => fanStatus(state).headline;
 export const fanSummary = (state?: FanState) => `${fanReadingLabel(state)} · ${fanMode(state)}`;
@@ -69,8 +71,10 @@ const notify = (body: string) => toast("Fan Control", body);
 /** The AYANEO geometry on curve.tsx: the left margin holds "100%", the bottom one the degrees and the point line. */
 const FAN_SIZE: CurveSize = { qam: { width: 400, height: 248, font: 12 }, full: { height: 308, minWidth: 800, font: 18 },
   margins: { left: 4.6, right: 2.6, top: 2.6, bottom: 3.8 } };
+/** @public The panel tests read the compiled module's exports. */
 export const graphLayout = (fullscreen: boolean, width = 800, height = 308) => curveLayout(fullscreen, { width, height }, FAN_SIZE);
 const FAN_LEGEND = { [GamepadButton.BUMPER_LEFT]: "Previous point", [GamepadButton.BUMPER_RIGHT]: "Next point" };
+/** @public The panel tests read the compiled module's exports. */
 export const CurveGraph: FC<{curve: Curve; selected: number; status: FanState; disabled: boolean; step: number;
   fullscreen?: boolean;
   select: (point: number) => void; edit: (axis: 0|1, value: number, point?: number) => void}> = ({curve, selected, status, disabled, step, select, edit, fullscreen=false}) => {

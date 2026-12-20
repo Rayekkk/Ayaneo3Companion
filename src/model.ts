@@ -6,6 +6,7 @@ export type Vibration = "off" | "low" | "medium" | "high";
 export type RgbMode = "off" | "solid" | "pulse" | "rainbow";
 export interface Controller { vibration: Vibration; ff_gain: number; rgb_mode: RgbMode; color: string; brightness: number }
 export interface Hsv { hue: number; saturation: number; brightness: number }
+/** @public The panel tests read the compiled module's exports. */
 export interface ModuleInfo { code: number | null; label: string; layout: string; status: string; connected: boolean }
 export interface BatteryStatus { available: boolean; percent: number | null; status: string; seconds_to_full: number | null; power_w: number | null; source: "UPower" | "sysfs" | "none" }
 

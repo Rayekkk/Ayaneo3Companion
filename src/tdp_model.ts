@@ -15,6 +15,7 @@ export interface CapsInfo {
   owner?: string; readback?: boolean; helper_retry_available?: boolean;
 }
 export interface CapsState { tdpAvailable: boolean; helperRetryAvailable: boolean; tdpError: string; readback: boolean }
+/** @public The panel tests read the compiled module's exports. */
 export interface TdpValues { spl_limit?: number; sppt_limit?: number; fppt_limit?: number; package_draw?: number; source?: string }
 export interface TdpInfo extends Result<never> { values?: TdpValues; sample_age_seconds?: number | null }
 export interface RunningLimits { spl: number; sppt: number; fppt: number; preset: PresetKey; game: boolean }
@@ -116,7 +117,7 @@ export function runningNow(settings: SettingsLimits | null | undefined): Running
   return run && [run.spl, run.sppt, run.fppt].every(Number.isFinite) && PRESET_LABELS[run.preset] ? run : null;
 }
 
-/** What runs now according to get_settings, in watts with its preset label; null while unknown. */
+/** @public What runs now according to get_settings, in watts with its preset label; null while unknown. */
 export function activeLimits(settings: SettingsLimits | null | undefined, table: PresetTable = PRESETS):
     { spl: number; sppt: number; fppt: number; global: boolean; label: string } | null {
   const run = runningNow(settings);

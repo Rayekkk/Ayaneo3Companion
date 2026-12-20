@@ -50,11 +50,13 @@ export const resetTdpSettings  = callable<[], Result<never>>("reset_tdp_settings
 export const getSettings       = callable<[], Result<Settings>>("get_settings");
 export const getCaps           = callable<[], Result<CapsInfo>>("get_caps");
 export const applyTdp          = callable<[number, number, number, string, string, string | null], TdpResult>("apply_tdp");
+/** @public The panel tests read the compiled module's exports. */
 export const getTdpInfo        = callable<[], TdpInfo>("get_tdp_info");
 export const getGameProfile    = callable<[string], Result<GameProfile>>("get_game_profile");
 export const deleteGameProfile = callable<[string], TdpResult>("delete_game_profile");
 export const setGameProfileActive = callable<[string, boolean], TdpResult>("set_game_profile_active");
 export const setPluginEnabled  = callable<[boolean], TdpResult>("set_plugin_enabled");
+/** @public The panel tests read the compiled module's exports. */
 export const setPanelActive    = callable<[boolean], Result<never>>("set_panel_active");
 export const setActiveApp      = callable<[string], Result<never>>("set_active_app");
 export const getPowerSource    = callable<[], Result<PowerSource>>("get_power_source");

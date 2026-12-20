@@ -3,7 +3,7 @@
 // real visibility.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { harness, all, settle } = require('./frontend_harness.cjs');
+const { harness, all, settle, find: harnessFind, findText } = require('./frontend_harness.cjs');
 
 const state = {
   supported: true, device: 'AYANEO 3', version: '1.2.0',
@@ -137,4 +137,15 @@ test('L1/R1 walk the hardware pages in menu order; unsaved edits ask first, as f
   shell.onBack();
   assert.equal(find(h.render(), n => n.props?.title === 'Fan Control' && n.props?.onOpen).props.focus, true,
     'back lands on the row of the page reached with a bumper');
+});
+
+test('the panel harness finds nodes by type, label and visible text', () => {
+  const tree = { type: 'PanelSection', props: { label: 'Fan Control', description: 'Cooling', children: [
+    { type: 'ButtonItem', props: { label: 'Save', children: 'Save global curve' } },
+    { type: 'SliderField', props: { label: 'Brightness', description: 'LED' } },
+  ] } };
+  assert.equal(harnessFind(tree, 'ButtonItem', 'Save').props.label, 'Save');
+  assert.equal(findText(tree, 'Fan Control').type, 'PanelSection');
+  assert.equal(findText(tree, 'Save global curve').type, 'ButtonItem');
+  assert.equal(findText(tree, 'LED').type, 'SliderField');
 });

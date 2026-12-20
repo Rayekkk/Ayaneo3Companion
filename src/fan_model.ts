@@ -7,6 +7,7 @@ export type Curve = [number, number][];
 export interface FanLimits { min_pct: number; last_min_pct: number; max_pct: number; step: number; hard_max: number;
   rpm_at_min: number; rpm_per_pct: number }
 
+/** @public The panel tests read the compiled module's exports. */
 export const STARTING_STUCK_MS = 30000;
 
 export const curveName = (name: string) => String(name).charAt(0).toUpperCase() + String(name).slice(1);
