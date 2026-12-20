@@ -45,8 +45,8 @@ All notable changes to AYANEO 3 Companion, newest first.
 - A calibration that was saved is no longer reported as failed when only the cleanup after it failed.
 
 **Panel**
-- The lighting sliders show their colors again and the fan curve editor cannot cover Steam's screen on the Steam client of
-  December 2026.
+- On the Steam client of December 2026 the lighting sliders show their colors again, the TDP page hears about a wake
+  from sleep again, and the fan curve editor cannot cover Steam's screen.
 
 ## [1.5.0] - 2026-12-08
 
