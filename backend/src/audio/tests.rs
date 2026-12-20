@@ -502,6 +502,64 @@ fn an_uninstall_takes_only_the_audio_path_away_and_sound_goes_on() {
     });
 }
 
+/// A calibration left its firmware loaded, and a new process did not know, so with sound playing the speakers stayed
+/// without protection.
+#[test]
+fn a_restart_protects_speakers_left_on_calibration_firmware() {
+    run(async {
+        for (uninstall, playing) in [(false, true), (true, true), (true, false)] {
+            let mut console = Console::new();
+            console.call("set_audio_fix", &[json!(true)]).await.unwrap();
+            // what a failed protect leaves: both amplifiers run the calibration firmware
+            console.sim.lock().unwrap().dsps = [(true, 1); 2];
+            console.changes();
+            if uninstall {
+                let (op, _) = console.op(Kind::Cleanup);
+                console.audio.uninstall(op).await.unwrap();
+                assert_eq!(console.kernel(), "\n");
+                assert!(!console.at().path(tuning::FOLDER).exists());
+                assert!(console.changes().is_empty());
+            }
+            // a new process has none of the old one's memory, but the same settings and hardware
+            console.audio = Audio::new(&console.env);
+            console.play(playing);
+            console.start().await;
+            let state = console.after(10).await;
+            assert_eq!(console.dsps(), [(true, 0); 2], "{uninstall} {playing}");
+            assert_eq!(state["audio_profile"], TUNED, "{uninstall} {playing}");
+            assert_eq!(state["audio_fix_error"], "", "{uninstall} {playing}");
+            assert_eq!(state["audio_calibration_available"], true);
+            assert_eq!(console.kernel(), "/var/lib/ayaneo3-companion/firmware\n");
+        }
+    });
+}
+
+/// An unreadable DSP profile could hide the calibration firmware, so it must not let the monitor keep sound playing
+/// instead of loading protection.
+#[test]
+fn an_unreadable_dsp_profile_still_tries_to_restore_protection() {
+    run(async {
+        let mut console = Console::new();
+        console.call("set_audio_fix", &[json!(true)]).await.unwrap();
+        console.sim.lock().unwrap().dsps = [(true, 1); 2];
+        console.changes();
+        console.audio = Audio::new(&console.env);
+        console.rule("cget iface=CARD,name=", 1000, Does::Fails);
+        console.play(true);
+        console.start().await;
+        let state = console.after(10).await;
+        assert_eq!(console.dsps(), [(true, 0); 2]);
+        assert_eq!(state["audio_fix_error"], NOT_TUNED);
+        let changes = console.changes();
+        assert!(
+            changes
+                .iter()
+                .any(|line| line.contains("suspend-sink speakers 1")),
+            "{changes:?}"
+        );
+    });
+}
+
 #[test]
 fn audio_on_another_console_changes_nothing() {
     run(async {

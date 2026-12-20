@@ -194,8 +194,13 @@ impl Speakers {
             if !supported {
                 return Ok(false);
             }
-            // sound on amplifiers that do not protect the speakers can damage them: then a short gap is better
-            let playback = match self.unprotected.get() {
+            let calibration = mixer::calibration_loaded(op).await;
+            if calibration == Some(true) {
+                self.unprotected.set(true);
+            }
+            // sound on amplifiers that do not protect the speakers can damage them: then a short gap is better;
+            // an unreadable profile may be the calibration firmware too
+            let playback = match self.unprotected.get() || calibration != Some(false) {
                 true => Playback::MayStop,
                 false => Playback::Keeps,
             };

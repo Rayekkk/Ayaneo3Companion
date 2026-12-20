@@ -111,6 +111,27 @@ pub async fn protected(op: &Op, card: u32) -> bool {
     true
 }
 
+/// Whether either amplifier runs the calibration firmware, which does not protect the speakers. The amplifiers keep
+/// their firmware across a restart of the plugin, so the hardware is asked instead of trusting an earlier process.
+/// `None`: the profile could not be read, so it may be the calibration firmware.
+pub async fn calibration_loaded(op: &Op) -> Option<bool> {
+    let Some(card) = card(op).await else {
+        return None;
+    };
+    let mut unknown = false;
+    for amplifier in AMPLIFIERS {
+        let name = control(amplifier, "Type");
+        let argv = ["amixer", "-c", &card.to_string(), "cget", &name];
+        let text = run(op, &argv, 10, "could not read the audio DSPs").await;
+        match text.ok().as_deref().and_then(value) {
+            Some(kind) if kind != "0" => return Some(true),
+            Some(_) => {}
+            None => unknown = true,
+        }
+    }
+    if unknown { None } else { Some(false) }
+}
+
 /// Whether something has the card open for playback.
 fn playing(root: &Root, card: u32) -> bool {
     let inside = |folder: PathBuf, prefix: &'static str, suffix: &'static str| {
