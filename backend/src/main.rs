@@ -21,6 +21,7 @@ mod core;
 mod diag;
 mod display;
 mod ec;
+mod fan;
 mod later;
 mod power;
 mod rpcs;
@@ -40,6 +41,8 @@ fn main() {
     let code = match args.first().map(String::as_str) {
         None => backend(),
         Some("display-io") => display::io(&args[1..]),
+        Some("fan-guardian") => fan::guardian(&args[1..]),
+        Some("fan-backup") => fan::backup(&args[1..]),
         Some(_) => {
             eprintln!("AYANEO 3 Companion's backend: unknown argument");
             2
@@ -56,7 +59,7 @@ fn modules(env: &Env) -> Vec<Rc<dyn Module>> {
         Rc::new(audio::Audio::new(env)),
         Rc::new(display::Display::new(env)),
         Rc::new(later::Later), // tdp
-        Rc::new(later::Later), // fan
+        Rc::new(fan::Fan::new(env)),
     ]
 }
 
