@@ -147,6 +147,7 @@ pub struct Desk {
     state: Mutex<State>,
     memory: Mutex<Memory>,
     plumber: Mutex<super::hide::Plumber>,
+    pending: Mutex<super::hide::Pending>,
 }
 
 impl Desk {
@@ -156,12 +157,18 @@ impl Desk {
             state: Mutex::new(state),
             memory: Mutex::default(),
             plumber: Mutex::default(),
+            pending: Mutex::default(),
         }
     }
 
     /// Where InputPlumber runs.
     pub fn plumber(&self) -> MutexGuard<'_, super::hide::Plumber> {
         self.plumber.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The rule whose applying failed.
+    pub fn pending(&self) -> MutexGuard<'_, super::hide::Pending> {
+        self.pending.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// Held for a moment only, never during an exchange.

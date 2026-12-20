@@ -47,6 +47,26 @@ fn text(internal: bool) -> String {
 #[derive(Default)]
 pub struct Plumber(Option<PathBuf>);
 
+/// The rule whose reload or trigger failed: `None` inside for its removal.
+#[derive(Default)]
+pub struct Pending(Option<Option<String>>);
+
+impl Pending {
+    fn is(&self, wanted: &Option<String>) -> bool {
+        self.0.as_ref() == Some(wanted)
+    }
+
+    fn failed(&mut self, wanted: Option<String>) {
+        self.0 = Some(wanted);
+    }
+
+    fn done(&mut self, wanted: &Option<String>) {
+        if self.is(wanted) {
+            self.0 = None;
+        }
+    }
+}
+
 impl Plumber {
     /// Whether it runs now (in a thread).
     pub fn running(&mut self, root: &Root) -> bool {
@@ -59,7 +79,8 @@ impl Plumber {
     }
 }
 
-/// Have the rule that fits TM Guard and InputPlumber now. Only for comfort: a failure is logged and stops nothing.
+/// Have the rule that fits TM Guard and InputPlumber now. Only for comfort: a failure is logged and tried again on the
+/// next call; a rule that is already in place is not loaded again.
 pub async fn hide(op: &Op, desk: &Arc<Desk>, guard: bool) {
     if let Err(error) = change(op, desk.clone(), guard).await {
         let event = op.event("tm_gamepad_rule_failed").warning();
@@ -68,29 +89,34 @@ pub async fn hide(op: &Op, desk: &Arc<Desk>, guard: bool) {
 }
 
 async fn change(op: &Op, desk: Arc<Desk>, guard: bool) -> Result<(), Error> {
+    let shared = desk.clone();
     let changed = op.blocking(move |op| {
         op.require("TM Guard")?;
-        let running = guard && desk.plumber().running(&op.env.root);
+        let running = guard && shared.plumber().running(&op.env.root);
         let wanted = guard.then(|| text(running));
         let path = op.env.root.path(RULE);
         let there = std::fs::read_to_string(&path).ok();
-        if there == wanted {
-            return Ok(false);
+        let retry = shared.pending().is(&wanted);
+        if there == wanted && !retry {
+            return Ok((wanted, false));
         }
-        match &wanted {
-            Some(text) => {
-                let options = WriteOptions {
-                    mode: Some(0o644),
-                    no_links: Some(true),
-                    ..WriteOptions::default()
-                };
-                dk::fs::write_atomic(&path, Content::Bytes(text.as_bytes()), &options)?;
+        if there != wanted {
+            match &wanted {
+                Some(text) => {
+                    let options = WriteOptions {
+                        mode: Some(0o644),
+                        no_links: Some(true),
+                        ..WriteOptions::default()
+                    };
+                    dk::fs::write_atomic(&path, Content::Bytes(text.as_bytes()), &options)?;
+                }
+                None => std::fs::remove_file(&path)?,
             }
-            None => std::fs::remove_file(&path)?,
         }
-        Ok(true)
+        Ok((wanted, true))
     });
-    if !changed.await? {
+    let (wanted, apply) = changed.await?;
+    if !apply {
         return Ok(());
     }
     let options = || Options {
@@ -99,16 +125,29 @@ async fn change(op: &Op, desk: Arc<Desk>, guard: bool) -> Result<(), Error> {
     };
     let limit = Duration::from_secs(2);
     let reload = ["/usr/bin/udevadm", "control", "--reload"];
-    op.env.programs.run(&reload, limit, options()).await?;
-    // reload alone leaves the nodes that are already there with their old mode; the rule covers both gamepads and
-    // both subsystems
-    let trigger = [
-        "/usr/bin/udevadm",
-        "trigger",
-        "--action=change",
-        "--subsystem-match=input",
-        "--subsystem-match=hidraw",
-    ];
-    op.env.programs.run(&trigger, limit, options()).await?;
-    Ok(())
+    let applied = async {
+        op.env.programs.run(&reload, limit, options()).await?;
+        // reload alone leaves the nodes that are already there with their old mode; the rule covers both gamepads and
+        // both subsystems
+        let trigger = [
+            "/usr/bin/udevadm",
+            "trigger",
+            "--action=change",
+            "--subsystem-match=input",
+            "--subsystem-match=hidraw",
+        ];
+        op.env.programs.run(&trigger, limit, options()).await?;
+        Ok::<(), Error>(())
+    }
+    .await;
+    match applied {
+        Ok(()) => {
+            desk.pending().done(&wanted);
+            Ok(())
+        }
+        Err(error) => {
+            desk.pending().failed(wanted);
+            Err(error)
+        }
+    }
 }

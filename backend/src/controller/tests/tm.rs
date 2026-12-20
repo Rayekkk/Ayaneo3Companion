@@ -424,6 +424,56 @@ fn removing_the_tm_rule_reopens_its_nodes_without_inputplumber() {
     });
 }
 
+/// The file can already match while udev still holds the old rule: a failed reload or trigger has to be tried again on
+/// the next pass, and a rule that was applied is not loaded again.
+#[test]
+fn a_failed_udev_reload_or_trigger_is_tried_again_until_it_works() {
+    use crate::controller::hide::RULE;
+    use crate::core::Programs;
+    use crate::core::programs::ended;
+    const RELOAD: &str = "/usr/bin/udevadm control --reload";
+    const TRIGGER: &str =
+        "/usr/bin/udevadm trigger --action=change --subsystem-match=input --subsystem-match=hidraw";
+    run(async {
+        let mut console = chosen();
+        let mut reload_failed = false;
+        let mut trigger_failed = false;
+        console.env.programs = Programs::fake(move |argv| {
+            let line = argv.join(" ");
+            if line == RELOAD && !reload_failed {
+                reload_failed = true;
+                ended(1, "")
+            } else if line == TRIGGER && !trigger_failed {
+                trigger_failed = true;
+                ended(1, "")
+            } else {
+                ended(0, "")
+            }
+        });
+        let rule = || std::fs::read_to_string(console.path(RULE)).ok();
+        console
+            .controller
+            .start(console.op(Kind::Start))
+            .await
+            .unwrap();
+        let tm = rule().unwrap();
+        assert_eq!(console.env.programs.ran(), [RELOAD], "the reload failed");
+        assert!(console.env.diag.find("tm_gamepad_rule_failed").is_some());
+        // The file is already right; the monitor retries the rule at its next pass.
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        assert_eq!(rule().as_deref(), Some(tm.as_str()));
+        assert_eq!(
+            console.env.programs.ran(),
+            [RELOAD, TRIGGER],
+            "the trigger failed"
+        );
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        assert_eq!(console.env.programs.ran(), [RELOAD, TRIGGER], "both worked");
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        assert_eq!(console.env.programs.ran(), [""; 0], "nothing more to do");
+    });
+}
+
 #[test]
 fn an_arrow_that_the_command_left_latched_costs_the_power_cycle_at_the_next_look() {
     let console = chosen();
