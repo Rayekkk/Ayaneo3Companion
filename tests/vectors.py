@@ -15,6 +15,13 @@ import sys
 import types
 from pathlib import Path
 
+APP_IDS = (None, "", "0", "250900", 250900, 0, -1, 1.5, True, False, "a b", "a/b", "a" * 64, "a" * 65, "x_1.2-3", "\n", "\u00f3", [], {},
+           9999999999, "gamescope")
+SAFE_TEXTS = [(text, limit) for text in (
+    "plain text", "see https://example.com/a?b=c now", "Bearer abc.def", "token=secret value\nnext line", "app_id: 250900",
+    "/home/deck/.config/x and /root/y", "C:\\Users\\me\\x", "at 192.168.1.20:80", "id 12345678-1234-1234-1234-123456789abc.",
+    "tab\tand\x07bell", "\u0105\u0119 za\u017c\u00f3\u0142\u0107", "x" * 5000, "SERIAL = 0123", "") for limit in (256, 10)]
+
 
 def load(folder: Path):
     decky = types.ModuleType("decky")
@@ -27,8 +34,8 @@ def load(folder: Path):
     decky.logger = logging.getLogger("vectors")
     sys.modules["decky"] = sys.modules["decky_plugin"] = decky
     sys.path.insert(0, str(folder))
-    import controller_backend, ec_backend, fan_hwmon, fan_policy, tdp_backend  # noqa: E401
-    return controller_backend, ec_backend, fan_hwmon, fan_policy, tdp_backend
+    import active_app, controller_backend, diagnostics, ec_backend, fan_hwmon, fan_policy, tdp_backend  # noqa: E401
+    return active_app, diagnostics, controller_backend, ec_backend, fan_hwmon, fan_policy, tdp_backend
 
 
 def plain(value):
@@ -49,7 +56,7 @@ def entry(function, *args):
 
 
 def main(folder: Path, target: Path):
-    cb, ec, hw, fp, tdp = load(folder)
+    app, diag, cb, ec, hw, fp, tdp = load(folder)
     configs = [None, {}, "x", {"vibration": "off"},
                {"vibration": "low", "rgb_mode": "pulse", "color": "ff8800", "brightness": 50, "ff_gain": 40},
                {"vibration": "medium", "rgb_mode": "rainbow", "color": "00ff00", "brightness": 100},
@@ -63,6 +70,9 @@ def main(folder: Path, target: Path):
               [[0, 31], [35, 0], [100, 100]]]
     vectors = {
         "source": "AYANEO 3 Companion 1.5.0",
+        "active_app": {"app_ids": [{"value": v, "id": app.normalise_app_id(v), "or_none": app.normalise_app_id(v, allow_empty=True)}
+                                   for v in APP_IDS]},
+        "diagnostics": {"safe_texts": [{"text": t, "limit": n, "safe": diag.safe_text(t, n)} for t, n in SAFE_TEXTS]},
         "controller": {
             "normalize_controller": [entry(cb.normalize_controller, c) for c in configs],
             "controller_command": [entry(cb.controller_command, c, e, r) for c in configs

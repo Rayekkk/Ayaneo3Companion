@@ -1,62 +1,196 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
-//! AYANEO 3 Companion's backend. `main.rs` only registers the calls (`rpcs.rs`); the modules (`device.rs` so far) hold
-//! the logic and take their paths from outside, so they are tested without Decky.
+// Copyright (c) 2026 Rayek
+// https://github.com/Rayekkk/Ayaneo3Companion
 
-#[allow(dead_code)] // unused until the modules call it
-mod device;
+//! AYANEO 3 Companion: the hardware controls of the AYANEO 3 in one plugin.
+//!
+//! One program in several processes, told apart by the first argument. Without one it is the plugin's backend, run as
+//! root by Decky. [`core`] starts, stops and admits the modules (how to write one is at its top), [`rpcs`] lists the
+//! calls, [`ec`] holds every write to the embedded controller, [`diag`] is the event log; every other file is one part
+//! of the plugin.
+
+// much of the sysfs and device work is Linux only; on Windows only the tests run
+// shortcut: the core is ahead of the modules that use it; with the last module this becomes
+// cfg_attr(not(target_os = "linux"), ...)
+#![allow(dead_code, unused_imports)]
+
+mod core;
+mod diag;
+mod ec;
+mod later;
+mod power;
 mod rpcs;
+mod updates;
+
+use std::process::exit;
+use std::rc::Rc;
+use std::sync::Arc;
 
 use dk::plugin::Plugin;
-use dk::rpc::{Boundary, Ready};
 
-fn plugin(ready: Ready) -> Plugin {
-    let rpc = Boundary::new(Some(ready.clone()));
-    rpcs::register(Plugin::new(), &rpc).on_main(move || async move {
-        // the settings are read here once the modules exist; calls answer either way
-        ready.set();
+use crate::core::{Account, Clock, Core, Env, Module, Programs, Root, Store};
+use crate::diag::Diag;
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let code = match args.first().map(String::as_str) {
+        None => backend(),
+        Some(_) => {
+            eprintln!("AYANEO 3 Companion's backend: unknown argument");
+            2
+        }
+    };
+    exit(code)
+}
+
+/// The modules, in the order of [`core::Name::ALL`].
+fn modules(env: &Env) -> Vec<Rc<dyn Module>> {
+    vec![
+        Rc::new(power::Power::new(env)),
+        Rc::new(later::Later), // controller
+        Rc::new(later::Later), // audio
+        Rc::new(later::Later), // display
+        Rc::new(later::Later), // tdp
+        Rc::new(later::Later), // fan
+    ]
+}
+
+fn backend() -> i32 {
+    // without these folders every path would be relative to wherever the process was started
+    let (Some(plugin), Some(settings)) = (dk::plugin::plugin_dir(), dk::plugin::settings_dir())
+    else {
+        eprintln!(
+            "AYANEO 3 Companion cannot start: Decky did not say where the plugin and settings folders are"
+        );
+        return 1;
+    };
+    let (root, clock) = (Root::system(), Clock::real());
+    let diag = Diag::new(&root, &clock);
+    let env = Env {
+        saved: Store::new(&diag, &settings, "settings"),
+        diag,
+        programs: Programs::system(),
+        root,
+        clock,
+        version: dk::plugin_version(&plugin, env!("CARGO_PKG_VERSION")),
+        settings,
+        plugin,
+        account: account(),
+        emit: Arc::new(|event, payload| dk::plugin::emit(event, vec![payload])),
+        power_preset: Arc::default(),
+        shared: Arc::default(),
+    };
+    let modules = modules(&env);
+    let core = Core::new(env, modules);
+    let (start, stop, remove) = (core.clone(), core.clone(), core.clone());
+    rpcs::table(&core)
+        .register(Plugin::new())
+        .on_main(move || async move { start.start().await })
+        .on_unload(move || async move { stop.unload().await })
+        .on_uninstall(move || async move { remove.uninstall().await })
+        .run()
+}
+
+/// The user Decky runs for, never root.
+#[cfg(unix)]
+fn account() -> Option<Account> {
+    let name = std::env::var("DECKY_USER").ok()?;
+    let user = nix::unistd::User::from_name(&name).ok()??;
+    (user.uid.as_raw() > 0).then(|| Account {
+        name: user.name,
+        home: user.dir,
+        uid: user.uid.as_raw(),
+        gid: user.gid.as_raw(),
     })
 }
 
-fn main() {
-    plugin(Ready::new()).run()
+#[cfg(not(unix))]
+fn account() -> Option<Account> {
+    None
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
-    use super::*;
-    use dk::json;
+    use crate::core::testing::{Scratch, alone};
 
-    fn started() -> Plugin {
-        let ready = Ready::new();
-        ready.set();
-        plugin(ready)
+    #[test]
+    fn the_backend_serves_decky_only_with_its_folders() {
+        let start = |folders: Option<&Scratch>| {
+            let mut test = alone("tests::the_backend_alone");
+            test.env_remove("DECKY_PLUGIN_DIR")
+                .env_remove("DECKY_PLUGIN_SETTINGS_DIR");
+            if let Some(folders) = folders {
+                test.env("DECKY_PLUGIN_DIR", &folders.0)
+                    .env("DECKY_PLUGIN_SETTINGS_DIR", &folders.0)
+                    // it ends here, before the first step of a start
+                    .env("DRL_PLUGIN_SOCKET", folders.0.join("none/socket"));
+            }
+            let done = test.output().unwrap();
+            let text = [done.stdout, done.stderr].concat();
+            String::from_utf8_lossy(&text).into_owned()
+        };
+        let text = start(None);
+        assert!(text.contains("the backend returned 1"), "{text}");
+        assert!(text.contains("Decky did not say where"), "{text}");
+        let text = start(Some(&Scratch::new()));
+        assert!(text.contains("cannot serve"), "{text}");
+        assert!(!text.contains("the backend returned"), "{text}");
     }
 
     #[test]
-    fn a_call_of_a_module_not_ported_yet_is_refused_with_a_text_for_the_user() {
-        let answer = started().call("get_battery_status", vec![]).unwrap();
-        assert_eq!(answer["ok"], false);
-        assert_eq!(answer["error"], rpcs::NOT_PORTED);
+    fn an_unknown_argument_starts_nothing() {
+        let done = alone("tests::the_program_alone").output().unwrap();
+        let text = String::from_utf8_lossy(&done.stderr);
+        assert_eq!(done.status.code(), Some(2), "{text}");
+        assert!(text.contains("unknown argument"), "{text}");
     }
 
     #[test]
-    fn the_defaults_of_1_5_0_are_filled_in_and_a_wrong_count_is_a_type_error() {
-        let plugin = started();
-        assert_eq!(
-            plugin.call("get_cpu_power_controls", vec![]).unwrap()["error"],
-            rpcs::NOT_PORTED
-        );
-        assert_eq!(
-            plugin.call("test_vibration", vec![json!(300)]).unwrap()["error"],
-            rpcs::NOT_PORTED
-        );
-        let wrong = plugin.call("set_epp", vec![]).unwrap();
-        assert!(
-            wrong["error"]
-                .as_str()
-                .unwrap()
-                .contains("Unexpected error (TypeError)")
-        );
+    #[ignore = "started by the test above"]
+    fn the_program_alone() {
+        // the first argument is one of the test's
+        assert!(std::env::args().nth(1).is_some());
+        super::main();
+    }
+
+    #[test]
+    fn files_are_for_deckys_user_and_never_for_root() {
+        for (user, known) in [
+            (Some("nobody"), true),
+            (Some("root"), false),
+            (Some("no such user"), false),
+            (None, false),
+        ] {
+            let mut test = alone("tests::the_account_alone");
+            match user {
+                Some(user) => test.env("DECKY_USER", user),
+                None => test.env_remove("DECKY_USER"),
+            };
+            let done = test.output().unwrap();
+            let text = String::from_utf8_lossy(&done.stdout);
+            let expected = format!("account: {:?}", user.filter(|_| known));
+            assert!(text.contains(&expected), "{expected}: {text}");
+        }
+    }
+
+    #[test]
+    #[ignore = "started by the test above"]
+    fn the_account_alone() {
+        let account = super::account();
+        assert!(account.as_ref().is_none_or(|account| account.uid > 0));
+        println!("account: {:?}", account.map(|account| account.name));
+    }
+
+    #[test]
+    #[ignore = "started by the test above"]
+    fn the_backend_alone() {
+        // never with a socket it could serve: it would start on this machine
+        if let Some(socket) = std::env::var_os("DRL_PLUGIN_SOCKET") {
+            assert!(!std::path::Path::new(&socket).parent().unwrap().exists());
+        } else {
+            assert!(std::env::var_os("DECKY_PLUGIN_DIR").is_none());
+        }
+        println!("the backend returned {}", super::backend());
     }
 }
