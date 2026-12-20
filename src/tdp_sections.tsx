@@ -66,10 +66,10 @@ export const powerSection = (s: TdpState) => {
     const prevPreset = preset;
     const prevTuning = tuning, prevAcTuning = acTuning;
     const setSourcePreset = editingAc ? setAcPreset : setBatteryPreset;
-    // A preset replaces the Custom sliders, so their draft is dropped without asking.
-    clearDraft();
     setSourcePreset(key);
     if (key === "custom") {
+      // A preset replaces the Custom sliders, so their draft is dropped without asking.
+      clearDraft();
       if (!advancedTdpControl) setActive(simpleTuning(active.spl, caps, minW));
       finishOperation(scope);
       return;
@@ -97,6 +97,8 @@ export const powerSection = (s: TdpState) => {
         else setSavedPreset(key);
         done(appId ? `${PRESET_LABELS[key]} saved for ${game!.name}.` : `${PRESET_LABELS[key]} applied.`);
       }
+      // The draft is dropped only once the preset really replaced it.
+      clearDraft();
     } catch (e: unknown) {
       if (!operationCurrent(scope)) return;
       setSourcePreset(prevPreset);

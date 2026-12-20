@@ -758,3 +758,68 @@ test('the rules and texts of tdp_model.ts', () => {
   assert.equal(M.drawText({ ok: true, values: { package_draw: 9.44 } }), '9.4 W');
   assert.equal(M.drawText({ ok: false, error: 'not ready' }), '—', 'a failed reading shows no number');
 });
+test('a failed preset click keeps the Custom draft unsaved on the battery and charger', async () => {
+  for (const mode of ['refused', 'rejected']) {
+    const fail = (h, name) => {
+      const call = h.pending(name);
+      if (mode === 'refused') h.refuse(call, 'RyzenAdj refused'); else h.reject(call, 'Decky call failed');
+    };
+    const battery = mount({ responses: { get_settings: ok({ enabled: true, spl: 15000, sppt: 25000, fppt: 30000,
+      active_preset: 'custom', advanced_tdp_control: true }) } });
+    await ready(battery);
+    field(battery.render(), 'Sustained power · 15 W').props.onChange(20);
+    assert.equal(customSection(battery.render()).props.title, 'Custom limits · unsaved');
+    battery.defer('apply_tdp'); pickPreset(battery, 'performance'); await settle();
+    fail(battery, 'apply_tdp'); await settle();
+    let view = battery.render();
+    assert.equal(presetButton(view, 'custom').props.children, '> Custom', `${mode}: the battery preset returns`);
+    assert.ok(field(view, 'Sustained power · 20 W'), `${mode}: the battery draft returns`);
+    assert.equal(customSection(view).props.title, 'Custom limits · unsaved', `${mode}: the battery draft stays unsaved`);
+    assert.equal(button(view, 'Apply').props.description, 'Unsaved changes');
+    battery.unmount();
+
+    const charger = mount({ game: 222, responses: { get_power_source: ok({ ac: true }),
+      get_game_profile: () => ok(separateProfile(PRESET_WATTS.balanced, 'balanced',
+        { spl: 20, sppt: 26, fppt: 33 }, 'custom')) } });
+    await ready(charger);
+    field(charger.render(), 'Sustained power · 20 W').props.onChange(22);
+    assert.equal(customSection(charger.render()).props.title, 'Custom limits · unsaved');
+    charger.defer('set_game_ac_profile'); pickPreset(charger, 'performance'); await settle();
+    fail(charger, 'set_game_ac_profile'); await settle();
+    view = charger.render();
+    assert.equal(presetButton(view, 'custom').props.children, '> Custom', `${mode}: the charger preset returns`);
+    assert.ok(field(view, 'Sustained power · 22 W'), `${mode}: the charger draft returns`);
+    assert.equal(customSection(view).props.title, 'Custom limits · unsaved', `${mode}: the charger draft stays unsaved`);
+    assert.equal(button(view, 'Apply for Game 222 on charger').props.description, 'Unsaved changes');
+    field(view, 'Edit settings for').props.onChange({ data: 'battery' });
+    assert.equal(charger.modals.at(-1).props.strTitle, 'Discard unsaved changes?', 'the restored draft can be discarded');
+    charger.modals.at(-1).props.onOK(); await settle(); view = charger.render();
+    assert.equal(field(view, 'Edit settings for').props.selectedOption, 'battery');
+    field(view, 'Edit settings for').props.onChange({ data: 'charger' }); view = charger.render();
+    assert.ok(field(view, 'Sustained power · 20 W'), `${mode}: Discard restores the charger's saved limits`);
+    assert.equal(customSection(view).props.title, 'Custom limits');
+    charger.unmount();
+  }
+});
+test("a stale preset answer leaves the new game's Custom draft alone", async () => {
+  for (const outcome of ['success', 'refused', 'rejected']) {
+    const h = mount({ game: 111 }); await ready(h);
+    field(h.render(), 'Sustained power · 11 W').props.onChange(13);
+    h.defer('apply_tdp'); pickPreset(h, 'performance'); await settle();
+    const old = h.pending('apply_tdp');
+    await h.game(222);
+    assert.equal(customSection(h.render()).props.title, 'Custom limits');
+    field(h.render(), 'Sustained power · 22 W').props.onChange(24);
+    assert.equal(customSection(h.render()).props.title, 'Custom limits · unsaved');
+    const toasts = h.toasts.length;
+    if (outcome === 'success') h.resolve(old, { ok: true });
+    else if (outcome === 'refused') h.refuse(old, 'stale refusal');
+    else h.reject(old, 'stale rejection');
+    await settle(); const view = h.render();
+    assert.equal(presetButton(view, 'custom').props.children, '> Custom', `${outcome}: the new preset stays`);
+    assert.ok(field(view, 'Sustained power · 24 W'), `${outcome}: the new draft stays`);
+    assert.equal(customSection(view).props.title, 'Custom limits · unsaved');
+    assert.equal(h.toasts.length, toasts, `${outcome}: the stale answer shows no toast`);
+    h.unmount();
+  }
+});
