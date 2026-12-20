@@ -442,7 +442,8 @@ export const moreSection = (s: TdpState) => {
         />
       </PanelSectionRow>
       {enabled && game && profileExists && <PanelSectionRow>
-        <ButtonItem layout="below" disabled={loading} description={failureFor("delete")}
+        <ButtonItem layout="below" disabled={loading || !tdpAvailable}
+          description={failureFor("delete") ?? (!tdpAvailable ? capsNow.tdpError : undefined)}
           onClick={() => confirmAction(`Delete profile for ${game.name}?`,
             `Its power, CPU Boost and energy settings are removed. ${game.name} will use Global settings.`,
             "Delete", () => void deleteProfile(), { destructive: true })}>
