@@ -183,9 +183,12 @@ export const FanPage: FC<{viewVisible?: boolean; isViewVisible?: () => boolean; 
     statusRef.current = next;
     setReadError("");
     setStatus(next);
-    if (!next.settings.assign_tdp_presets && scopeRef.current !== "global") {
-      if (draftRef.current) drafts.current[scopeRef.current]={curve:clone(draftRef.current),dirty:dirtyRef.current,revision:baseRevision.current};
-      scopeRef.current="global";setScope("global");setSelected(0);dirtyRef.current=false;setDirty(false);
+    if (!next.settings.assign_tdp_presets) {
+      // Without assignments only the global curve can be edited, so drafts of the other scopes are abandoned.
+      for (const key of Object.keys(drafts.current)) if (key !== "global") delete drafts.current[key];
+      if (scopeRef.current !== "global") {
+        scopeRef.current="global";setScope("global");setSelected(0);dirtyRef.current=false;setDirty(false);
+      }
     }
     if (!dirtyRef.current) {
       const stored = drafts.current[scopeRef.current];

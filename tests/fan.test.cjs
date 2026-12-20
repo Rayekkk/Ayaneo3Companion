@@ -356,3 +356,31 @@ test('eight points in percent, stop/deadband, dirty scopes, CAS/failures/late re
     button(t,'Discard changes').props.onClick();t=g.render(props);assert.equal(check(),null,'discarded: nothing to ask');
     g.unmount();assert.equal(check,null,'an unmounted page leaves no check behind');}
 });
+
+test('turning off curve assignments discards drafts of other scopes', async () => {
+  const h=harness();let check;const props={guardLeave:fn=>{check=fn;}};
+  h.render(props);await flush();let tree=h.render(props);
+  label(tree,'Curve').props.onChange({data:'silent'});tree=h.render(props);
+  find(tree,n=>n.type===h.exports.CurveGraph).props.edit(1,35,0);tree=h.render(props);
+  label(tree,'Curve').props.onChange({data:'global'});tree=h.render(props);
+  label(tree,'Assign curves to TDP presets').props.onChange(false);await flush();tree=h.render(props);
+  assert.equal(h.getState().settings.assign_tdp_presets,false);
+  assert.equal(label(tree,'Curve'),undefined,'turning assignments off hides the scope list');
+  assert.equal(check(),null,'leaving asks nothing about a draft the hidden scope can no longer reach');
+  label(tree,'Assign curves to TDP presets').props.onChange(true);await flush();tree=h.render(props);
+  assert.equal(label(tree,'Curve').props.rgOptions.some(o=>/unsaved/.test(o.label)),false,'re-enabling assignments brings back no unsaved draft');
+  label(tree,'Curve').props.onChange({data:'silent'});tree=h.render(props);
+  assert.equal(find(tree,n=>n.type===h.exports.CurveGraph).props.curve[0][1],60,'Silent shows its saved curve, not the discarded edit');
+  h.unmount();
+
+  const other=harness();let leave;const otherProps={guardLeave:fn=>{leave=fn;}};
+  other.render(otherProps);await flush();let view=other.render(otherProps);
+  label(view,'Curve').props.onChange({data:'silent'});view=other.render(otherProps);
+  find(view,n=>n.type===other.exports.CurveGraph).props.edit(1,35,0);view=other.render(otherProps);
+  other.foreign(s=>{s.settings.assign_tdp_presets=false;s.settings.revision++;});other.poll();await flush();view=other.render(otherProps);
+  assert.equal(label(view,'Curve'),undefined);
+  assert.equal(leave(),null,'an assignment mode turned off elsewhere also drops drafts of the hidden scopes');
+  label(view,'Assign curves to TDP presets').props.onChange(true);await flush();view=other.render(otherProps);
+  assert.equal(label(view,'Curve').props.rgOptions.some(o=>/unsaved/.test(o.label)),false);
+  other.unmount();
+});
