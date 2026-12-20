@@ -97,7 +97,8 @@ editor** gives you more room.
 <summary><b>Curve rules, presets and safety</b></summary>
 
 Below 10% the fan stops; the 100°C point cannot go below 40%, and at 100°C the fan runs at
-full speed whatever the curve says. Temperatures stay in order and speeds can only stay equal
+full speed whatever the curve says. A fan that started again after a stop keeps running for at
+least a minute and until it is 5°C cooler, so it does not switch on and off. Temperatures stay in order and speeds can only stay equal
 or rise. **Settings → Assign curves to TDP presets** gives each TDP preset its own curve.
 
 The curve runs in its own process, watched by an independent backup. Either one returns the
@@ -109,7 +110,7 @@ Control instead of competing with it.
 
 ### Vibration
 
-Choose the controller's **Vibration** strength (Off, Low, Medium, High). **FF Gain** scales
+Choose the controller's **Firmware strength** (Off, Low, Medium, High). **FF Gain** scales
 the vibration games send, in 10% steps, without changing the strength. **Test vibration**
 plays a short buzz.
 
@@ -138,8 +139,8 @@ a TM mode on purpose.
 
 ### Magic Modules
 
-The page shows which module is attached on each side and how it is turned. **Eject Left**,
-**Eject Right** and **Eject Both** release the modules; insert them again and Companion powers
+The page shows which module is attached on each side and how it is turned. **Eject left**,
+**Eject right** and **Eject both** release the modules; insert them again and Companion powers
 the controller up and restores your settings. **Reset Magic Modules** restarts the controller
 without releasing a module.
 
@@ -163,7 +164,8 @@ generic one SteamOS uses. **Reapply audio fix** loads it again if the system res
 
 **Recalibrate audio** measures both speakers again. Put the console on a clear surface in a
 quiet room, press **Start** and confirm. Restart the console afterwards so the driver uses the
-new values.
+new values. If something fails after the new values are saved, the page says so as a note; the
+calibration still counts.
 
 <details>
 <summary><b>Calibration safety</b></summary>
@@ -230,7 +232,7 @@ On a fresh system the QAM button may not work before Companion fixes the key bin
 
 ```bash
 chmod +x bootstrap.sh
-./bootstrap.sh Ayaneo3Companion-1.5.0.zip
+./bootstrap.sh Ayaneo3Companion-2.0.0.zip
 ```
 
 Decky Loader must already be installed. The installer checks the device and the whole ZIP,
@@ -254,7 +256,8 @@ shows a green banner and Decky's update badge when there is one.
 Uninstall **AYANEO 3 Companion** in **Decky Settings → Plugins**. Before it stops, Companion
 hands the hardware back: the fan returns to the console's automatic curve, charge bypass is
 turned off, CPU Boost and EPP return to the values they had before Companion changed them,
-lighting and vibration return to what Companion found when it first ran, LC1/RC1 are cleared,
+lighting and vibration return to what Companion found when it first ran, LC1/RC1 are cleared if
+Companion had set them,
 and its key-binding map, speaker tuning path and OLED display definition are removed. Decky
 handles an update as uninstall plus install, so Companion never deletes your settings on its
 own: they stay in `~/homebrew/settings/Ayaneo3Companion/`, its root-only files in
@@ -275,7 +278,7 @@ that Magic Modules stays on "detecting…" ([issue #3](https://github.com/Rayekk
 
 Power limits, fan control, charging, speaker calibration and display were released only after they
 behaved correctly on the device. The fan goes back to automatic on any failure, and every hardware
-write is read back. More than 600 automated tests run on Linux and Windows for every change.
+write is read back. More than 500 automated tests run on Linux and Windows for every change.
 
 Companion controls power, cooling, charging and speaker calibration on your console. It is provided as
 is, without warranty (see [LICENSE](../LICENSE)); use it at your own risk.

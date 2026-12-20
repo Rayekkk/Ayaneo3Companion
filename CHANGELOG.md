@@ -10,8 +10,36 @@ All notable changes to AYANEO 3 Companion, newest first.
 
 ### 🔧 Changed
 
-- **Plugin:** the whole backend is rewritten as a native program; settings and files of 1.x are kept.
-- **License:** the plugin is now released under GPL-3.0-or-later with additional terms.
+
+**Plugin**
+- The whole backend is rewritten as a native program; settings and files of 1.x are kept.
+- All parts start at once, so the panel is ready within moments also without a network.
+- The plugin is now released under GPL-3.0-or-later with additional terms.
+
+**Fan Control**
+- A fan that started again after a stop keeps running for at least a minute, instead of switching on and off.
+
+**TDP**
+- A download of `ryzenadj` that failed is tried again by itself.
+
+### 🐛 Fixed
+
+**Controller**
+- Updating the plugin no longer rewrites LC1 and RC1 when **Fix key binding** was never used.
+- The controller no longer stays without power when the plugin stops after an eject.
+- **Reset Magic Modules** also works right after an eject.
+- Ejecting or resetting modules keeps the controller's own lighting when you never chose one.
+
+**TDP**
+- A limit the firmware lowers some seconds after a charger change or a wake is corrected at once.
+
+**Audio**
+- Loading the speaker tuning in the background never cuts the sound of a game.
+- A calibration that was saved is no longer reported as failed when only the cleanup after it failed.
+
+**Panel**
+- The lighting sliders show their colors again and the fan curve editor cannot cover Steam's screen on the Steam client of
+  December 2026.
 
 ## [1.5.0] - 2026-12-08
 
