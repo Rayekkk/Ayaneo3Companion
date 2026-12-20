@@ -130,15 +130,34 @@ pub fn write_gain(pad: &Node, percent: u8) -> Result<(), Error> {
 /// The gamepad as TM mode enumerates it.
 const TM_PAD: [&str; 2] = ["4001", "0428"];
 
-/// `/dev/bus/usb/...` of a gamepad that still has its TM mode identity.
+/// Whether a USB device is on the internal gamepad's own port: [`PADS`] names it as `usb-<controller>-<port>/input0`,
+/// the root hub's serial is the controller and the device's devpath is its port on it.
+fn on_internal_pad_port(root: &Root, device: &str, bus: u16) -> bool {
+    let read = |path: String| root.text(&path).ok();
+    let (Some(port), Some(controller)) = (
+        read(format!("sys/bus/usb/devices/{device}/devpath")),
+        read(format!("sys/bus/usb/devices/usb{bus}/serial")),
+    ) else {
+        return false;
+    };
+    let at = format!("{controller}-{port}");
+    PADS.iter().any(|pad| {
+        pad.strip_prefix("usb-")
+            .and_then(|path| path.split_once('/'))
+            .is_some_and(|(port, _)| port == at)
+    })
+}
+
+/// `/dev/bus/usb/...` of a gamepad on the internal port that still has its TM mode identity.
 pub fn stale_pads(root: &Root) -> Vec<PathBuf> {
     let devices = names(&root.path("sys/bus/usb/devices"));
     let found = devices.iter().filter_map(|device| {
         let read = |name: &str| root.text(&format!("sys/bus/usb/devices/{device}/{name}"));
         let ids = [read("idVendor").ok()?, read("idProduct").ok()?];
         let number = |name: &str| read(name).ok()?.parse::<u16>().ok();
-        let (bus, device) = (number("busnum")?, number("devnum")?);
-        (ids == TM_PAD).then(|| root.path(&format!("dev/bus/usb/{bus:03}/{device:03}")))
+        let (bus, devnum) = (number("busnum")?, number("devnum")?);
+        (ids == TM_PAD && on_internal_pad_port(root, device, bus))
+            .then(|| root.path(&format!("dev/bus/usb/{bus:03}/{devnum:03}")))
     });
     found.collect()
 }

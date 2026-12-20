@@ -387,7 +387,9 @@ fn usb_pad(root: &Scratch, ids: [&str; 2]) {
         ("idProduct", ids[1]),
         ("busnum", "1"),
         ("devnum", "7"),
+        ("devpath", "2"),
     ] {
         root.write(&format!("{USB_PAD}/{name}"), value);
     }
+    root.write("sys/bus/usb/devices/usb1/serial", "0000:c4:00.3");
 }

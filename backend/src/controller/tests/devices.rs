@@ -144,6 +144,39 @@ fn only_the_gamepad_in_its_tm_identity_is_stale() {
     assert!(stale_pads(&console.env.root).is_empty());
 }
 
+/// Another device with the gamepad's TM identity is never reset, even when its sysfs entry comes first.
+#[test]
+fn only_the_gamepad_on_the_internal_port_is_reset() {
+    let console = Console::new();
+    console.press_tm();
+    // The same ids first on another port of the controller, then on port 2 of another controller.
+    for (name, bus, devnum, devpath) in [("1-1", "1", "8", "1"), ("2-2", "2", "9", "2")] {
+        for (file, value) in [
+            ("idVendor", "4001"),
+            ("idProduct", "0428"),
+            ("busnum", bus),
+            ("devnum", devnum),
+            ("devpath", devpath),
+        ] {
+            console
+                .root
+                .write(&format!("sys/bus/usb/devices/{name}/{file}"), value);
+        }
+    }
+    console
+        .root
+        .write("sys/bus/usb/devices/usb2/serial", "0000:c4:00.4");
+    let internal = console.path("dev/bus/usb/001/007");
+    let selected = stale_pads(&console.env.root);
+    console.tick();
+    assert_eq!(
+        console.firmware.lock().usb_resets,
+        ["dev/bus/usb/001/007"],
+        "another device with the same ids is never reset"
+    );
+    assert_eq!(selected, [internal]);
+}
+
 #[test]
 fn a_force_feedback_event_is_the_kernels_struct() {
     let event = ff_event(0x60, 0x8000);
