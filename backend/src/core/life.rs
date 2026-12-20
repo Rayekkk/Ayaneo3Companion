@@ -18,7 +18,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use dk::rpc::ok;
-use dk::{Error, Map, Value, json};
+use dk::{Error, Value, json};
 use tokio::sync::{Mutex as Queue, Notify};
 use tokio::time::{Instant, timeout_at};
 
@@ -326,11 +326,7 @@ impl Core {
         }
         let saved = self.env.saved.clone();
         // a disk that failed for a moment can be read again by now: then nothing is given up
-        dk::blocking(move || match saved.problem() {
-            Some(_) => saved.replace(Map::new()),
-            None => Ok(()),
-        })
-        .await?;
+        dk::blocking(move || saved.reset_lost()).await?;
         if self.settings_error.take().is_empty() {
             return Ok(Value::Null); // a second call at the same time already did it
         }

@@ -50,6 +50,9 @@ struct Inner {
     state: State,
     /// Why every saved copy is lost; empty for new or recovered settings.
     lost: String,
+    /// The next reads fail as a disk that is briefly unavailable does (tests).
+    #[cfg(test)]
+    failing_reads: usize,
 }
 
 enum State {
@@ -78,6 +81,8 @@ impl Store {
             saved: Object::new(),
             state: State::Unread,
             lost: String::new(),
+            #[cfg(test)]
+            failing_reads: 0,
         })))
     }
 
@@ -128,6 +133,17 @@ impl Store {
         inner.write(values).inspect_err(|_| inner.values = unsaved)
     }
 
+    /// Begin anew only when every saved copy is lost (blocking). Settings that can be read, also after a read that
+    /// failed a moment ago, keep their values; one that still cannot be read answers its error and nothing is written.
+    pub fn reset_lost(&self) -> Result<(), Error> {
+        let mut inner = self.lock();
+        inner.ready()?;
+        if inner.lost.is_empty() {
+            return Ok(());
+        }
+        inner.write(Object::new())
+    }
+
     /// Change some values (`None` takes one away) and save everything (blocking). After an error nothing changed, and
     /// what another module only set stays unsaved.
     pub fn update(&self, changes: &[(&str, Option<Value>)]) -> Result<(), Error> {
@@ -155,6 +171,12 @@ impl Store {
     /// Why all saved copies were lost, until the next commit; `None` for new or recovered settings.
     pub fn lost(&self) -> Option<String> {
         Some(self.lock().lost.clone()).filter(|lost| !lost.is_empty())
+    }
+
+    /// Make the next `count` reads fail (tests).
+    #[cfg(test)]
+    pub fn fail_reads(&self, count: usize) {
+        self.lock().failing_reads = count;
     }
 }
 
@@ -216,6 +238,11 @@ impl Inner {
     }
 
     fn read(&mut self) -> Result<(), Error> {
+        #[cfg(test)]
+        if self.failing_reads > 0 {
+            self.failing_reads -= 1;
+            return Err(Error::os(Some(5), ""));
+        }
         let name = leaf(&format!("{}.json", self.name));
         let folder = plain_folder(self.path.parent().unwrap_or(Path::new("")));
         if let Err(error) = name.and(folder)

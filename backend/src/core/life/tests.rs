@@ -200,6 +200,33 @@ fn a_reset_keeps_settings_that_can_be_read_again() {
 }
 
 #[test]
+fn a_reset_keeps_settings_found_by_the_next_read() {
+    run(async {
+        let root = Scratch::ayaneo3();
+        let original = r#"{"charge_bypass": true}"#;
+        root.write("settings/settings.json", original);
+        let fakes = Fakes::over(root);
+        fakes.core.env.saved.fail_reads(2);
+        fakes.core.start().await;
+        assert_ne!(fakes.core.state()["settings_error"], "");
+        fakes.core.env.saved.fail_reads(1);
+        let outcome = own(&fakes, "reset_settings").await;
+        assert_eq!(
+            fakes.root.read("settings/settings.json"),
+            original,
+            "a failed re-read changed the file"
+        );
+        assert!(outcome.is_err());
+        assert_ne!(fakes.core.state()["settings_error"], "");
+        let state = own(&fakes, "reset_settings").await.unwrap()["state"].clone();
+        assert_eq!(state["settings_error"], "");
+        assert_eq!(fakes.root.read("settings/settings.json"), original);
+        tokio::time::sleep(STEP).await;
+        assert!(change(&fakes, Name::Power, "set").await.is_ok());
+    });
+}
+
+#[test]
 fn a_reset_that_cannot_be_saved_changes_nothing() {
     run(async {
         let root = Scratch::ayaneo3();
