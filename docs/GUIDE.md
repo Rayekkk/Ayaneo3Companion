@@ -213,7 +213,7 @@ the official store stay installed, but get no update offers while it is selected
 | Controller controls are unavailable | The kernel's `hid-ayaneo` driver owns the controller. FF Gain still works. |
 | TDP changes are refused | PowerStation controls TDP; stop it to use Companion's TDP. |
 | Fan Control is blocked | Stop the other fan program (jupiter-fan-control, HHD, fancontrol). |
-| Fan Control is not available | Your kernel has no `ayaneo-ec` fan interface yet; Fan Control needs SteamOS 3.10. |
+| Fan Control is not available | Your kernel has no `ayaneo-ec` fan interface yet; Fan Control needs SteamOS 3.9.8 or newer. |
 | Magic Modules stays on "detecting…" on Bazzite | Known on Bazzite 44; follow [issue #3](https://github.com/Rayekkk/Ayaneo3Companion/issues/3). |
 | My curve is saved but the fan is on Automatic | Saving does not turn Fan Control on. Turn on **Enable fan control**. |
 | The battery does not charge | Turn off **Bypass charging**. Disabling the plugin keeps bypass on; uninstalling turns it off. |
@@ -269,7 +269,8 @@ console's firmware; keep the backups folder if you may want the original values 
 ## What was tested
 
 Consoles: AYANEO 3 OLED with the Ryzen 7 8840U and with the Ryzen AI 9 HX 370, on SteamOS 3.9.5. Fan
-Control needs the kernel's `ayaneo-ec` fan interface, so I tested it on SteamOS 3.10 (kernel 7.2.4).
+Control needs the kernel's `ayaneo-ec` fan interface, so it was tested on SteamOS 3.9.8 (kernel 7.2.15) and 3.10.
+Version 2.0.0 was tested on the Ryzen 7 8840U with SteamOS 3.9.8 and Decky 4.0.0.
 I tested every module in Gaming Mode, across sleep, restarts, plugin updates and reinstalls, with games
 and HDR content, module swaps and TM presses.
 

@@ -57,7 +57,7 @@ read back. Uninstalling turns charge bypass off and hands the fan, CPU settings,
 | Requirement | Details |
 |---|---|
 | **Device** | AYANEO 3 OLED. Tested with the Ryzen 7 8840U and the Ryzen AI 9 HX 370. Other AYANEO handhelds are refused |
-| **System** | SteamOS, tested on 3.9.5. Fan Control needs SteamOS 3.10 |
+| **System** | SteamOS, tested on 3.9.5 and 3.9.8. Fan Control needs SteamOS 3.9.8 or newer |
 | **Plugin loader** | [Decky Loader](https://decky.xyz) |
 | **Extra packages** | None. TDP downloads the verified `ryzenadj` helper once |
 
@@ -78,7 +78,7 @@ Not checked yet: Bazzite. One owner reports that it works there, [except Magic M
 
 ✅ supported · ⚠️ beta, not tested there · ➖ not needed there · ❌ not supported yet
 
-¹ Needs the kernel's `ayaneo-ec` fan interface: SteamOS 3.10 or newer. Everything else was tested on SteamOS 3.9.5.
+¹ Needs the kernel's `ayaneo-ec` fan interface: SteamOS 3.9.8 or newer. Everything else was also tested on SteamOS 3.9.5.
 ² Detection stays on "detecting…" on Bazzite 44 ([issue #3](https://github.com/Rayekkk/Ayaneo3Companion/issues/3)).
 
 Both processor variants (Ryzen 7 8840U and Ryzen AI 9 HX 370) were tested.
@@ -126,7 +126,7 @@ Plugins from the official store stay installed, but get no update offers while t
 |---|---|
 | LC1, RC1 or the Quick Access button do nothing | Turn on **Fix key binding** |
 | The controller changed mode after a TM press | Keep **TM Guard** on. It switches back within a few seconds |
-| Fan Control is not available | It needs SteamOS 3.10 |
+| Fan Control is not available | It needs SteamOS 3.9.8 or newer |
 | The battery does not charge | Turn off **Bypass charging** |
 | The controller stays off after Eject | Insert both modules fully, or use **Reset Magic Modules** |
 
