@@ -523,8 +523,11 @@ print(json.dumps({'result': result, 'calls': services.calls, 'readback': service
         self.assertEqual(self.snapshot(), self.before)
 
     def test_it_needs_no_other_python_file(self):
-        source = Path(installer.__file__).read_text(encoding="utf-8")
-        self.assertNotIn("dk_", source)
+        import ast
+        tree = ast.parse(Path(installer.__file__).read_text(encoding="utf-8"))
+        imported = {n.name for node in ast.walk(tree) if isinstance(node, ast.Import) for n in node.names}
+        imported |= {node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
+        self.assertEqual({name.split(".")[0] for name in imported} - sys.stdlib_module_names, set())
         self.assertEqual(installer.validate_archive(self.archive), "1.2.0")
 
     @unittest.skipIf(os.name == "nt", "file modes are POSIX")

@@ -28,6 +28,7 @@ REQUIRED = (
     "fan_hwmon.py", "fan_policy.py", "active_app.py", "tdp_backend.py", "display_script_io.py", "module_runtime.py",
     "diagnostics.py", "system_process.py", "input_backend.py", "display_backend.py", "audio_backend.py",
     "controller_backend.py", "ec_backend.py", "companion_common.py",
+    "dk_fs.py", "dk_net.py", "dk_process.py", "dk_rpc.py", "dk_update.py",
     "assets/ayaneo.ayaneo3.oled.lua", "assets/ayaneo3-companion.yaml",
 )
 MAX_MEMBERS = 1024

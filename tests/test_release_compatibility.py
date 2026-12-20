@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
-"""A new release stays installable by what users already run: the in-plugin updaters of 1.1.0 to 1.3.0 (they look for
-files by name; scripts/check-legacy-updaters.py runs them on the built ZIP) and the offline installer."""
+"""A new release stays installable by what users already run: the in-plugin updaters since 1.1.0 and the bootstrap.sh of
+each version (they look for files by name; DeckyKit-RS's tools/compare/legacy-updaters.py runs the updaters of every tag on
+the built ZIP, also before a release) and the offline installer."""
 import json
 import unittest
 from pathlib import Path
@@ -9,13 +10,15 @@ from pathlib import Path
 import bootstrap_installer
 
 ROOT = Path(__file__).resolve().parents[1]
-# lego_updater.REQUIRED_RUNTIME_FILES of 1.3.0, a superset of 1.1.0's and 1.2.0's: checked by name, not empty.
+# bootstrap_installer.REQUIRED of 1.5.0 (the same in 1.4.0) without dist/index.js, a superset of what the updaters of 1.1.0
+# to 1.3.0 ask for: checked by name, not empty.
 LEGACY_REQUIRED = (
     "main.py", "plugin.json", "package.json",
     "safe_settings.py", "quality_runtime.py", "lego_updater.py", "fan_backend.py", "fan_sleep.py", "fan_guardian.py",
     "fan_hwmon.py", "fan_policy.py", "active_app.py", "tdp_backend.py", "display_script_io.py", "module_runtime.py",
     "diagnostics.py", "system_process.py", "input_backend.py", "display_backend.py", "audio_backend.py",
     "controller_backend.py", "ec_backend.py", "companion_common.py",
+    "dk_update.py", "dk_net.py", "dk_fs.py", "dk_process.py", "dk_rpc.py",
     "assets/ayaneo.ayaneo3.oled.lua", "assets/ayaneo3-companion.yaml",
 )
 

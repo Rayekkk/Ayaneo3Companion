@@ -325,7 +325,12 @@ impl Core {
             return Err(Error::refusal(NOTHING_LOST));
         }
         let saved = self.env.saved.clone();
-        dk::blocking(move || saved.replace(Map::new())).await?;
+        // a disk that failed for a moment can be read again by now: then nothing is given up
+        dk::blocking(move || match saved.problem() {
+            Some(_) => saved.replace(Map::new()),
+            None => Ok(()),
+        })
+        .await?;
         if self.settings_error.take().is_empty() {
             return Ok(Value::Null); // a second call at the same time already did it
         }

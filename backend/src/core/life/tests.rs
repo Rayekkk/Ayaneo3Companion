@@ -170,6 +170,35 @@ fn lost_settings_stop_their_modules_only_until_they_are_reset() {
     });
 }
 
+#[cfg(unix)]
+#[test]
+fn a_reset_keeps_settings_that_can_be_read_again() {
+    use std::os::unix::fs::PermissionsExt;
+    if nix::unistd::geteuid().is_root() {
+        return; // root reads a file without permissions too
+    }
+    run(async {
+        let root = Scratch::ayaneo3();
+        root.write("settings/settings.json", r#"{"charge_bypass": true}"#);
+        let file = root.0.join("settings/settings.json");
+        let allow = |mode| {
+            let mode = std::fs::Permissions::from_mode(mode);
+            std::fs::set_permissions(&file, mode).unwrap();
+        };
+        allow(0o000);
+        let fakes = Fakes::over(root);
+        fakes.core.start().await;
+        assert_ne!(fakes.core.state()["settings_error"], "");
+        allow(0o600);
+        let state = own(&fakes, "reset_settings").await.unwrap()["state"].clone();
+        assert_eq!(state["settings_error"], "");
+        let kept = fakes.root.read("settings/settings.json");
+        assert!(kept.contains("charge_bypass"), "{kept}");
+        tokio::time::sleep(STEP).await;
+        assert!(change(&fakes, Name::Power, "set").await.is_ok());
+    });
+}
+
 #[test]
 fn a_reset_that_cannot_be_saved_changes_nothing() {
     run(async {
