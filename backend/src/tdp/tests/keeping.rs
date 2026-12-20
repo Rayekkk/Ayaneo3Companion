@@ -431,3 +431,30 @@ fn lost_settings_can_be_given_up_and_the_system_is_read_after_a_boot_only() {
         assert_eq!(error.message(), crate::core::NOTHING_LOST);
     });
 }
+
+#[test]
+fn a_target_whose_active_save_failed_is_saved_by_a_later_pass() {
+    run(async {
+        let saved =
+            json!({"settings": global(), "game_profiles": {"7": game(json!(true), json!("204"))}});
+        let bench = Bench::new().saved(saved).ready().await;
+        assert_eq!(bench.limits(), [""; 0]);
+        bench.play("7");
+        bench.disk_full(true);
+        let failed = bench.tdp.control.pass(&bench.op).await;
+        assert!(failed.is_err(), "the settings could not be saved");
+        assert_eq!(
+            bench.limits(),
+            ["15/18/25"],
+            "the target reached the hardware"
+        );
+        assert_eq!(bench.state().smu, [15.0, 18.0, 25.0]);
+        bench.disk_full(false);
+        assert_eq!(mw(&bench.file()["settings"], "active_"), [25, 28, 35]);
+        bench.pass_after(5).await;
+        let running = &bench.call("get_settings", json!([])).await["running"];
+        let expected = json!({"spl": 15, "sppt": 18, "fppt": 25, "preset": "custom", "game": true});
+        assert_eq!(running, &expected);
+        assert_eq!(mw(&bench.file()["settings"], "active_"), [15, 18, 25]);
+    });
+}

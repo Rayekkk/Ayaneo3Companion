@@ -550,14 +550,17 @@ impl Control {
         {
             let mut inner = self.inner();
             inner.game.clone_from(&now.game);
-            // a charger that changed during the write asks for another one
-            if inner.moves == now.moves {
-                inner.pending = None;
-            }
         }
         if limits::limits(&state, "active_") != Some(plan.target) {
             put(&mut state, "active_", plan.target);
             self.save(op, vec![(SETTINGS, state)]).await?;
+        }
+        {
+            let mut inner = self.inner();
+            // a charger that changed during the write asks for another one; a failed save above keeps it pending
+            if inner.moves == now.moves {
+                inner.pending = None;
+            }
         }
         Ok(applied)
     }
