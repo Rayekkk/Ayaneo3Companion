@@ -751,13 +751,7 @@ mod recalibration {
             assert_eq!(state["audio_calibration_available"], false);
             assert_eq!(state["audio_profile"], "Installed, not active");
             console.play(true);
-            let state = console.after(8).await;
-            let text = state["audio_fix_error"].as_str().unwrap();
-            assert!(
-                text.starts_with(UNPROTECTED) && text.contains("is playing"),
-                "{text}"
-            );
-            console.play(false);
+            // also while a game plays: the gap in its sound is better than damaged speakers
             let state = console.after(120).await;
             assert_eq!(console.dsps(), [(true, 0); 2]);
             assert_eq!(state["audio_fix_error"], "");

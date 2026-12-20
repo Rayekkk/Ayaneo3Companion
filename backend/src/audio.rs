@@ -5,8 +5,8 @@
 //! ([`calibration`]).
 //!
 //! The tuning is on unless the user turns it off. At a start the sound card can come late and a game can already play, so
-//! a monitor loads it: it tries again until the card is there and silent, and never stops sound. Only what the user asks
-//! for does, for a moment. One change of the amplifiers runs at a time ([`Speakers::turn`]), and none is cut off in the
+//! a monitor loads it: it tries again until the card is there and silent, and never stops sound (but for speakers that a
+//! calibration left without protection). Only what the user asks for does, for a moment. One change of the amplifiers runs at a time ([`Speakers::turn`]), and none is cut off in the
 //! middle by a stop.
 
 use std::cell::{Cell, RefCell};
@@ -194,7 +194,12 @@ impl Speakers {
             if !supported {
                 return Ok(false);
             }
-            tuning::apply(op, Playback::Keeps).await?;
+            // sound on amplifiers that do not protect the speakers can damage them: then a short gap is better
+            let playback = match self.unprotected.get() {
+                true => Playback::MayStop,
+                false => Playback::Keeps,
+            };
+            tuning::apply(op, playback).await?;
             if !tuning::ready(op).await? {
                 let error = Error::refusal(NOT_TUNED);
                 if self.unprotected.get() {
