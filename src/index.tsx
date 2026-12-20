@@ -480,7 +480,7 @@ const Content: FC = () => {
     />}
 
     {activeSection === "screen" && <DisplayPage state={state} busy={busy} onChange={changeScreenFix}
-      onRestart={() => confirmAction("Restart Gaming Mode?", "Steam and any running game will close and reopen. Save your game first.",
+      onRestart={() => confirmAction("Restart Gaming Mode?", "Running games will close and Steam will restart. Save your game first.",
         "Restart", () => void run("screen", () => restartGameMode(), "Gaming Mode restart failed", "Gaming Mode is restarting.", SECTION_TITLES.screen),
         { destructive: true })} />}
 
