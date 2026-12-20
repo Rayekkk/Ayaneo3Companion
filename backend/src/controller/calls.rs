@@ -12,7 +12,7 @@ use super::buttons::{self, Files};
 use super::hid::{ANSWER, ATTEMPTS, MOTORS};
 use super::modules::{Phase, Slot};
 use super::protocol::{Action, CHECK, Config, Report, Side, number};
-use super::session::{Desk, Owned, PATIENCE, Session, power_on, undone};
+use super::session::{BUTTONS_DUE, Desk, Owned, PATIENCE, Session, mark_buttons, power_on, undone};
 use crate::core::Op;
 use crate::diag::shown;
 use crate::ec::{self, Switch};
@@ -279,7 +279,7 @@ fn restart(session: &mut Session) -> Result<[u8; 2], Error> {
     if buttons {
         op.check()?;
         session.program_buttons(&mut talk, &look)?;
-        session.memory.buttons_pending = false;
+        session.buttons_done();
     }
     session.write(&mut talk, &look)?;
     if !buttons && owned == Owned::Everything {
@@ -348,7 +348,7 @@ fn switch_buttons(session: &mut Session, on: bool) -> Result<(), Error> {
         }
         false => session.clear_buttons(&mut talk)?,
     }
-    session.memory.buttons_pending = false;
+    session.buttons_done();
     Ok(())
 }
 
@@ -384,16 +384,20 @@ pub fn migrate_buttons(op: &Op, desk: &Desk) -> Result<bool, Error> {
     let existing = !buttons::owned(op).is_empty();
     let changes = match saved.unwrap_or(existing) {
         true if !buttons::current(op) => {
+            // an uninstall cleared the controller's half with the map; noted first, so that a restart right after the
+            // map is back does not forget it
+            mark_buttons(op, true);
             buttons::install(op)?;
-            // an uninstall cleared the controller's half with the map
-            Session::enter(op, desk, "rear button setup")?
-                .memory
-                .buttons_pending = true;
             true
         }
         true => false,
         false => buttons::remove(op)?,
     };
+    if op.env.saved.get(BUTTONS_DUE)?.is_some() {
+        Session::enter(op, desk, "rear button setup")?
+            .memory
+            .buttons_pending = true;
+    }
     if saved.is_none() && existing {
         op.env.saved.update(&[(BUTTON_FIX, Some(json!(true)))])?;
     }

@@ -27,12 +27,16 @@ All notable changes to AYANEO 3 Companion, newest first.
 
 **Controller**
 - Updating the plugin no longer rewrites LC1 and RC1 when **Fix key binding** was never used.
+- LC1 and RC1 work again after TM mode also when Decky restarts right after it, or when TM Guard is off.
 - The controller no longer stays without power when the plugin stops after an eject.
 - **Reset Magic Modules** also works right after an eject.
 - Ejecting or resetting modules keeps the controller's own lighting when you never chose one.
 
 **TDP**
 - A limit the firmware lowers some seconds after a charger change or a wake is corrected at once.
+
+**Battery**
+- Uninstalling turns **Bypass charging** off also when the driver it needs was not loaded yet.
 
 **Audio**
 - Loading the speaker tuning in the background never cuts the sound of a game.

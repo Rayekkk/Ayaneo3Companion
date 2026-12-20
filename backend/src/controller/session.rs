@@ -34,6 +34,8 @@ const OFF: Duration = Duration::from_secs(2);
 /// The gamepad is back about 1.5 s after its port was reset.
 const PAD_RETURNS: Duration = Duration::from_secs(5);
 const POLL: Duration = Duration::from_millis(100);
+/// In settings.json while the button table waits to be written.
+pub const BUTTONS_DUE: &str = "button_table_pending";
 
 /// What of the controller the user has chosen. Only that is ever written; the rest stays as the controller has it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -201,6 +203,21 @@ impl<'a> Session<'a> {
         self.memory.timing.ask_now();
     }
 
+    /// The button table has to be written again. Saved too: a restart before that would leave LC1 and RC1 silent, because
+    /// the files alone look right.
+    pub fn buttons_due(&mut self) {
+        self.memory.buttons_pending = true;
+        if self.desk.state().button_fix {
+            mark_buttons(self.op, true);
+        }
+    }
+
+    /// It is written, or not wanted any more.
+    pub fn buttons_done(&mut self) {
+        self.memory.buttons_pending = false;
+        mark_buttons(self.op, false);
+    }
+
     /// Change what the panel shows.
     pub fn publish(&self, change: impl FnOnce(&mut State)) {
         let mut state = self.desk.state();
@@ -244,7 +261,7 @@ impl<'a> Session<'a> {
             return Ok(answer);
         }
         talk.ask(&CUSTOM, "controller rejected custom mode")?;
-        self.memory.buttons_pending = true;
+        self.buttons_due();
         self.doubt();
         // a stop does not cut this: the gamepad would keep its TM identity
         let op = self.op.rollback();
@@ -421,7 +438,7 @@ impl<'a> Session<'a> {
         self.op.check()?;
         self.op.event("controller_power_cycle").log();
         self.memory.tm.cycling();
-        self.memory.buttons_pending = true;
+        self.buttons_due();
         self.memory.force = true;
         self.memory.node = None;
         // an error here means that it kept its power: no switch may count on a loss of it
@@ -469,6 +486,18 @@ impl<'a> Session<'a> {
             }));
             state.slots = Some(present.map_or([Slot::Unavailable; 2], slots));
         });
+    }
+}
+
+/// Note in settings.json whether the button table has to be written. A failure is only logged: the table itself matters.
+pub fn mark_buttons(op: &Op, due: bool) {
+    let marked = op.env.saved.get(BUTTONS_DUE).ok().flatten().is_some();
+    if marked != due {
+        let value = due.then(|| json!(true));
+        if let Err(error) = op.env.saved.update(&[(BUTTONS_DUE, value)]) {
+            let event = op.event("button_table_not_marked").warning();
+            event.error(&error).log();
+        }
     }
 }
 

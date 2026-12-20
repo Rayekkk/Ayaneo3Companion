@@ -37,6 +37,8 @@ Each with the test that fails on its behaviour, or the case that shows it.
 | Every uninstall, so every update, rewrote LC1 and RC1 in the controller's memory. | Only where this plugin had set them. | `an_uninstall_clears_lc1_and_rc1_only_where_*` |
 | An unload after an eject left the controller without power although both modules were in. | It gets its power back unless a module is out. | `an_unload_after_an_eject_*` |
 | An eject, a reset or the key binding wrote the plugin's own colors when the user had never chosen any. | They carry what the controller reports; without that they are refused. | `without_a_choice_an_eject_*`, `a_controller_that_does_not_say_*` |
+| LC1 and RC1 stayed silent after a restart that came before the button table TM mode had wiped was written, and after a TM mode left by hand. | The table is written as soon as it can be. | `a_button_table_that_tm_mode_wiped_is_written_after_a_restart`, `the_button_table_is_written_after_the_user_left_tm_mode_by_hand` |
+| An uninstall left the battery without charging when the EC driver was not loaded yet. | The driver is loaded first. | `an_uninstall_ends_a_bypass_also_before_the_driver_is_loaded` |
 | A color changed during a module reset was lost. | It stays. | `a_colour_changed_during_a_reset_stays` |
 | The read of the power limits was kept for 15 s in a loop of 5 s, so a limit the firmware cut after a charger change could stay. | Each look reads anew; a wake gets the same four looks. | `each_pass_sees_the_drift_*`, `a_charger_change_and_a_wake_*` |
 | A refusal before any write said that a rollback had failed. | It says only the reason. | `a_refusal_before_any_write_is_told_alone`, case `tdp-without-the-helper` |

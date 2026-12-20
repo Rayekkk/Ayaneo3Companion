@@ -225,3 +225,83 @@ fn a_controller_that_kept_its_power_is_not_switched() {
     }
     readonly(false);
 }
+
+#[test]
+fn a_tm_press_soon_after_a_module_swap_still_costs_a_power_cycle() {
+    run(async {
+        let console = chosen();
+        console.call("eject_modules", json!("left")).await.unwrap();
+        console.root.write(MODULES, "right\n");
+        console.run_for(2);
+        console.root.write(MODULES, "both\n");
+        console.run_for(10);
+        assert_eq!(console.root.read(POWER), "1\n");
+        assert_eq!(console.state("tm_guard_status"), "Monitoring");
+        console.sent();
+        console.press_tm();
+        console.tick();
+        assert_eq!(
+            console.sent(),
+            ["check"],
+            "nothing before the loss of power"
+        );
+    });
+}
+
+#[test]
+fn a_button_table_that_tm_mode_wiped_is_written_after_a_restart() {
+    run(async {
+        let console = chosen();
+        console.root.write(
+            MAP,
+            console
+                .root
+                .read("plugins/Ayaneo3Companion/assets/ayaneo3-companion.yaml"),
+        );
+        console
+            .env
+            .saved
+            .update(&[("button_fix_enabled", Some(json!(true)))])
+            .unwrap();
+        console.controller.desk.state().button_fix = true;
+        console.press_tm();
+        console.firmware.lock().table.clear();
+        let wait = console.tick();
+        console.env.clock.advance(wait);
+        console.tick(); // custom again; the table is due at the next look
+        console
+            .controller
+            .unload(console.op(Kind::Cleanup))
+            .await
+            .unwrap();
+        // the next run of the plugin
+        let next = Controller::over(&console.env, Box::new(console.firmware.clone()));
+        next.start(console.op(Kind::Start)).await.unwrap();
+        tokio::time::sleep(Duration::from_secs(30)).await;
+        assert_eq!(next.state()["button_fix_installed"], true);
+        assert_eq!(
+            console.firmware.lock().table.get(&0x12),
+            Some(&[2, 0, 0x0F])
+        );
+        assert_eq!(console.settings().get("button_table_pending"), None);
+    });
+}
+
+#[test]
+fn the_button_table_is_written_after_the_user_left_tm_mode_by_hand() {
+    run(async {
+        let console = chosen();
+        console.controller.desk.state().button_fix = true;
+        console.call("set_tm_guard", json!(false)).await.unwrap();
+        console.press_tm();
+        console.firmware.lock().table.clear();
+        console.run_for(10);
+        console.firmware.lock().mode = 2;
+        console.renew(HIDRAW);
+        console.run_for(30);
+        assert_eq!(
+            console.firmware.lock().table.get(&0x12),
+            Some(&[2, 0, 0x0F])
+        );
+    });
+}

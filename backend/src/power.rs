@@ -9,6 +9,7 @@
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use dk::process::Options;
@@ -27,8 +28,13 @@ const LONGEST: i64 = 48 * 60 * 60;
 /// The module.
 pub struct Power {
     seen: Rc<Seen>,
+    changing: Changing,
     monitor: Cell<Option<Monitor>>,
 }
+
+/// Held from the look at the saved choice to the end of the write: the monitor never writes back a choice that the user
+/// is changing. Before the firmware lock.
+type Changing = Arc<Mutex<()>>;
 
 /// What the panel shows.
 #[derive(Default)]
@@ -51,6 +57,7 @@ impl Power {
     pub fn new(_env: &Env) -> Self {
         Self {
             seen: Rc::default(),
+            changing: Changing::default(),
             monitor: Cell::default(),
         }
     }
@@ -58,7 +65,9 @@ impl Power {
     /// Switch, then save; when either fails the battery charges as before.
     async fn set(&self, op: &Op, on: bool) -> Result<(), Error> {
         ec::prepare(op, Switch::ChargeBypass).await?;
+        let changing = self.changing.clone();
         let result = op.blocking(move |op| {
+            let _one = changing.lock().unwrap_or_else(PoisonError::into_inner);
             let before = ec::read(op, Switch::ChargeBypass)?;
             let changed = ec::write(op, Switch::ChargeBypass, on);
             let saved = changed.and_then(|()| op.env.saved.update(&[(SAVED, Some(json!(on)))]));
@@ -86,7 +95,8 @@ fn choice(op: &Op) -> Option<bool> {
 }
 
 /// Bring the choice back where the firmware forgot it. Returns what is so now.
-fn restore(op: &Op) -> Result<Option<bool>, Error> {
+fn restore(op: &Op, changing: &Changing) -> Result<Option<bool>, Error> {
+    let _one = changing.lock().unwrap_or_else(PoisonError::into_inner);
     let Some(on) = choice(op) else {
         return Ok(None);
     };
@@ -97,7 +107,7 @@ fn restore(op: &Op) -> Result<Option<bool>, Error> {
     Ok(Some(on))
 }
 
-async fn watch(op: Op, seen: Rc<Seen>) -> Result<(), Error> {
+async fn watch(op: Op, seen: Rc<Seen>, changing: Changing) -> Result<(), Error> {
     let mut slept = ResumeWatch::new(&op.env.clock);
     let mut charger = None;
     let mut checked: Option<Duration> = None;
@@ -114,7 +124,8 @@ async fn watch(op: Op, seen: Rc<Seen>) -> Result<(), Error> {
                 if choice(&op).is_some() {
                     ec::prepare(&op, Switch::ChargeBypass).await?;
                 }
-                op.blocking(restore).await
+                let changing = changing.clone();
+                op.blocking(move |op| restore(op, &changing)).await
             };
             match restored.await {
                 Ok(Some(on)) => seen.set(&Ok(on)),
@@ -142,8 +153,9 @@ impl Module for Power {
                     .log();
             }
             self.look(op.clone()).await?;
-            let seen = self.seen.clone();
-            self.monitor.set(Some(op.monitor(|op| watch(op, seen))));
+            let (seen, changing) = (self.seen.clone(), self.changing.clone());
+            self.monitor
+                .set(Some(op.monitor(|op| watch(op, seen, changing))));
             Ok(())
         })
     }
@@ -190,9 +202,11 @@ impl Module for Power {
     /// undo it.
     fn uninstall(&self, op: Op) -> Fut<'_, ()> {
         Box::pin(async move {
-            let on = op.blocking(|op| Ok(ec::read(op, Switch::ChargeBypass).unwrap_or_default()));
-            if on.await? {
-                ec::prepare(&op, Switch::ChargeBypass).await?;
+            // also when the module never started: without the driver the hardware cannot even be read
+            if !ec::prepare(&op, Switch::ChargeBypass).await? {
+                return Ok(()); // a kernel without a way to it: the plugin cannot have set it
+            }
+            if op.blocking(|op| ec::read(op, Switch::ChargeBypass)).await? {
                 op.blocking(|op| ec::write(op, Switch::ChargeBypass, false))
                     .await?;
                 op.event("charging_given_back").log();
@@ -582,6 +596,66 @@ mod tests {
                 (&none["available"], &none["status"]),
                 (&json!(false), &json!("Unavailable"))
             );
+        });
+    }
+
+    #[test]
+    fn the_monitor_never_undoes_a_choice_made_meanwhile() {
+        let root = console();
+        let env = env(&root);
+        env.saved.update(&[(SAVED, Some(json!(true)))]).unwrap();
+        let mut wrong = 0;
+        for round in 0..300u64 {
+            env.saved.update(&[(SAVED, Some(json!(true)))]).unwrap();
+            root.write(CHARGE, "inhibit-charge\n");
+            let watcher = op(&env, Name::Power, Kind::Work).0;
+            let power = Arc::<Mutex<()>>::default();
+            let changing = power.clone();
+            let watcher = std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_micros(round % 60 * 100));
+                drop(restore(&watcher, &changing));
+            });
+            let user = env.clone();
+            let user = std::thread::spawn(move || {
+                run(async {
+                    let mut module = Power::new(&user);
+                    module.changing = power;
+                    set(&module, &user, json!(false)).await.unwrap();
+                })
+            });
+            user.join().unwrap();
+            watcher.join().unwrap();
+            wrong += usize::from(root.read(CHARGE) != "auto\n");
+        }
+        assert_eq!(
+            wrong, 0,
+            "of 300: saved off, but the battery does not charge"
+        );
+    }
+
+    #[test]
+    fn an_uninstall_ends_a_bypass_also_before_the_driver_is_loaded() {
+        run(async {
+            let root = Scratch::ayaneo3();
+            let io = root.0.join("sys/kernel/debug/ec/ec0/io");
+            let flag = root.0.join("sys/module/ec_sys/parameters/write_support");
+            let mut env = env(&root);
+            let (made, set) = (io.clone(), flag.clone());
+            env.programs = Programs::fake(move |_| {
+                for path in [&made, &set] {
+                    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                }
+                let mut registers = [0x77; 256];
+                registers[0x1E] = 0x55;
+                std::fs::write(&made, registers).unwrap();
+                std::fs::write(&set, "Y\n").unwrap();
+                ended(0, "")
+            });
+            // the module never started: settings.json is damaged
+            let (end, _) = op(&env, Name::Power, Kind::Cleanup);
+            Power::new(&env).uninstall(end).await.unwrap();
+            assert_eq!(env.programs.ran(), ["modprobe ec_sys write_support=1"]);
+            assert_eq!(std::fs::read(io).unwrap()[0x1E], 0xAA);
         });
     }
 }

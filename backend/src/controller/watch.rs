@@ -319,7 +319,8 @@ impl Session<'_> {
         };
         self.memory.timing.check = self.now() + next;
         if report.in_tm_mode() {
-            // what differs is brought back once the controller is in custom mode again
+            // what differs is brought back once the controller is in custom mode again, the button table too
+            self.buttons_due();
             self.in_use();
             return Ok(if guard { Found::Stuck } else { Found::TmMode });
         }
@@ -340,6 +341,10 @@ impl Session<'_> {
             return Ok(Found::Cycled);
         }
         self.memory.tm.settled();
+        if report.settled() {
+            // power it got for a module is no power cycle for a TM press that comes later
+            self.memory.tm.switched();
+        }
         self.follow_buttons(&mut talk, answer)?;
         Ok(Found::Custom)
     }
@@ -401,7 +406,7 @@ impl Session<'_> {
             return Ok(());
         }
         if !self.desk.state().button_fix {
-            self.memory.buttons_pending = false;
+            self.buttons_done();
             return Ok(());
         }
         if self.now() >= self.memory.timing.buttons {
@@ -409,7 +414,7 @@ impl Session<'_> {
             let look = self.wanted(talk, answer);
             match look.and_then(|look| self.program_buttons(talk, &look)) {
                 Ok(()) => {
-                    self.memory.buttons_pending = false;
+                    self.buttons_done();
                     self.memory.timing.buttons_wait = Duration::ZERO;
                     self.op.event("button_table_restored").log();
                     return Ok(());
