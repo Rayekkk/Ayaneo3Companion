@@ -20,7 +20,7 @@ pub struct Programs(#[cfg(test)] Option<Arc<Mutex<Fake>>>);
 /// plugin.
 pub enum Started {
     /// The system's.
-    Real(tokio::process::Child),
+    Real(Box<tokio::process::Child>),
     /// A test's: whether it has ended by itself, and where its stop is written down.
     #[cfg(test)]
     Fake(bool, Programs),
@@ -110,7 +110,7 @@ impl Programs {
             .stderr(Stdio::null())
             .kill_on_drop(true);
         dk::sys::die_with_plugin(&mut command);
-        Ok(Started::Real(command.spawn()?))
+        Ok(Started::Real(Box::new(command.spawn()?)))
     }
 }
 
