@@ -13,7 +13,7 @@ import {
 } from "./tdp_model";
 import {
   applyTdp, deleteGameProfile, getGameProfile, getSettings, retryHelper, savedTuning, setAdvancedTdpControlCall,
-  setGameAcProfile, setGameProfileActive, setPluginEnabled, toMw, toW, type GameProfile,
+  setGameAcProfile, setGameProfileActive, setPluginEnabled, toMw, type GameProfile,
 } from "./tdp_api";
 import type { TdpState } from "./tdp_state";
 
@@ -344,9 +344,9 @@ export const customLimitsSection = (s: TdpState) => {
 export const moreSection = (s: TdpState) => {
   const { beginOperation, operationCurrent, finishOperation, done, showError, failureFor, clearDraft, setFailure,
     readCaps, adoptCaps, capsNow, advancedTdpControl, setAdvancedTdpControl,
-    caps, minW, presets, tuning, setTuning, acTuning, setAcTuning, perGame,
+    caps, minW, presets, setTuning, setAcTuning, perGame,
     setPerGame, setProfileExists, profileExists, setAcSeparate, setEditingAc, game, enabled,
-    savedPreset, setSavedPreset, savedAcPreset, setSavedAcPreset, globalProfile, setGlobalProfile,
+    setSavedPreset, setSavedAcPreset, setGlobalProfile,
     adoptGlobalSettings, loading, tdpAvailable, operationLoading, details, setDetails, info, cpuNote } = s;
   const deleteProfile = async () => {
     if (!game) return;
@@ -378,47 +378,38 @@ export const moreSection = (s: TdpState) => {
       if (!result.ok) throw new Error(result.error || "Could not change Separate boost limits.");
       setAdvancedTdpControl(checked);
       setFailure(null);
-      clearDraft();
     } catch (error) {
       if (operationCurrent(op)) showError("advanced", error);
       return;
     }
-    if (!checked) {
-      const battery = absolute(tuning), charging = absolute(acTuning);
-      if (resolvedPreset(battery.spl, battery.sppt, battery.fppt,
-          perGame ? savedPreset : globalProfile.preset, presets) === "custom")
-        setTuning(simpleTuning(tuning.spl, caps, minW));
-      if (resolvedPreset(charging.spl, charging.sppt, charging.fppt,
-          savedAcPreset, presets) === "custom")
-        setAcTuning(simpleTuning(acTuning.spl, caps, minW));
-      setGlobalProfile((current) => {
-        if (resolvedPreset(current.spl, current.sppt, current.fppt, current.preset, presets) !== "custom")
-          return current;
-        return { ...absolute(simpleTuning(current.spl,
-          caps, minW)), preset: current.preset };
-      });
-    } else {
-      try {
-        const settings = await unwrap(getSettings());
+    try {
+      // A saved Custom limit is redrawn as the one-slider target the backend applies in its place;
+      // an unsaved draft is not stored, so only the backend's saved values may fill the editor.
+      const settings = await unwrap(getSettings());
+      if (!operationCurrent(op)) return;
+      const global = savedTuning(settings, settings.active_preset, presets, checked, caps, minW);
+      let profileView: { tuning: Tuning; acTuning: Tuning } | null = null;
+      if (perGame && game) {
+        const profile = await unwrap(getGameProfile(game.appId));
         if (!operationCurrent(op)) return;
-        const global = fromAbsolute(toW(settings.spl), toW(settings.sppt), toW(settings.fppt));
-        setGlobalProfile({ ...absolute(global), preset: settings.active_preset });
-        if (perGame && game) {
-          const appId = game.appId;
-          const profile = await unwrap(getGameProfile(appId));
-          if (!operationCurrent(op)) return;
-          if (profile.exists) {
-            const p = profile.profile;
-            const ac = profile.ac_profile;
-            setTuning(fromAbsolute(toW(p.spl), toW(p.sppt), toW(p.fppt)));
-            setAcTuning(fromAbsolute(toW(ac.spl), toW(ac.sppt), toW(ac.fppt)));
-          }
-        } else {
-          setTuning(global);
+        if (profile.exists) {
+          const p = profile.profile, ac = profile.ac_profile;
+          profileView = {
+            tuning: savedTuning(p, p.preset, presets, checked, caps, minW).tuning,
+            acTuning: savedTuning(ac, ac.ac_preset, presets, checked, caps, minW).tuning,
+          };
         }
-      } catch (error) {
-        if (operationCurrent(op)) showError("advanced", error);
       }
+      setGlobalProfile({ ...absolute(global.tuning), preset: settings.active_preset || undefined });
+      if (profileView) {
+        setTuning(profileView.tuning);
+        setAcTuning(profileView.acTuning);
+      } else if (!perGame || !game) {
+        setTuning(global.tuning);
+      }
+      clearDraft();
+    } catch (error) {
+      if (operationCurrent(op)) showError("advanced", error);
     }
     } finally { finishOperation(op); }
   };

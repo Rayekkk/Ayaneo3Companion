@@ -467,6 +467,85 @@ test('an unsaved Custom draft asks before a scope change; a preset drops it sile
   assert.deepEqual(Array.from(h.calls.filter(c => c.name === 'apply_tdp').at(-1).args), [15000, 25000, 30000, '', 'balanced', '111']);
   assert.equal(custom(), undefined); h.unmount();
 });
+test('turning Separate boost limits off shows the saved limits, not the unsaved Custom draft', async () => {
+  let saved = { enabled: true, spl: 18000, sppt: 24000, fppt: 31000, active_preset: 'custom', advanced_tdp_control: true };
+  const h = mount({ responses: {
+    get_settings: () => ok({ ...saved }),
+    set_advanced_tdp_control: on => { saved = { ...saved, advanced_tdp_control: on }; return { ok: true }; },
+  } });
+  await ready(h);
+  assert.ok(field(h.render(), 'Sustained power · 18 W'));
+  assert.ok(field(h.render(), 'Slow boost · +6 W'));
+  field(h.render(), 'Sustained power · 18 W').props.onChange(20);
+  let view = h.render();
+  assert.ok(field(view, 'Sustained power · 20 W'));
+  assert.ok(field(view, 'Slow boost · +6 W'));
+  assert.equal(customSection(view).props.title, 'Custom limits · unsaved');
+  const reads = count(h, 'get_settings');
+  field(view, 'Separate boost limits').props.onChange(false);
+  await settle(); view = h.render();
+  assert.equal(field(view, 'Separate boost limits').props.checked, false);
+  assert.equal(customSection(view).props.title, 'Custom limits', 'the saved limits are shown as applied');
+  assert.ok(field(view, 'Sustained power · 18 W'), 'the draft SPL is not presented as applied');
+  assert.equal(field(view, 'Slow boost · +6 W'), undefined, 'the saved boost sliders are hidden in one-slider mode');
+  assert.equal(enableDescription(h), 'Global: Custom · 18 W');
+  assert.ok(count(h, 'get_settings') > reads, 'the saved limits come from the backend');
+  assert.equal(count(h, 'apply_tdp'), 0);
+  field(view, 'Separate boost limits').props.onChange(true);
+  await settle(); view = h.render();
+  assert.equal(field(view, 'Separate boost limits').props.checked, true);
+  assert.ok(field(view, 'Slow boost · +6 W'), 'the stored Custom boosts return, not one-slider values');
+  assert.ok(field(view, 'Fast boost · +13 W'));
+  h.unmount();
+});
+test('a failed settings read after turning Separate boost limits off keeps the draft unsaved', async () => {
+  let saved = { enabled: true, spl: 18000, sppt: 24000, fppt: 31000, active_preset: 'custom', advanced_tdp_control: true };
+  let offline = false;
+  const h = mount({ responses: {
+    get_settings: () => offline ? { ok: false, error: 'settings offline' } : ok({ ...saved }),
+    set_advanced_tdp_control: on => { saved = { ...saved, advanced_tdp_control: on }; return { ok: true }; },
+  } });
+  await ready(h);
+  field(h.render(), 'Sustained power · 18 W').props.onChange(20);
+  offline = true;
+  field(h.render(), 'Separate boost limits').props.onChange(false);
+  await settle(); const view = h.render();
+  assert.equal(field(view, 'Separate boost limits').props.checked, false);
+  assert.equal(field(view, 'Separate boost limits').props.description, 'settings offline');
+  assert.ok(field(view, 'Sustained power · 20 W'));
+  assert.equal(customSection(view).props.title, 'Custom limits · unsaved', 'without the saved answer the draft is not applied');
+  h.unmount();
+});
+test('turning Separate boost limits off on a game charger shows its saved Custom limits, not the draft', async () => {
+  let saved = { enabled: true, spl: 15000, sppt: 25000, fppt: 30000, active_preset: 'balanced', advanced_tdp_control: true };
+  const h = mount({ game: 222, responses: {
+    get_power_source: ok({ ac: true }),
+    get_settings: () => ok({ ...saved }),
+    set_advanced_tdp_control: on => { saved = { ...saved, advanced_tdp_control: on }; return { ok: true }; },
+    get_game_profile: () => ok(separateProfile({ spl: 16, sppt: 22, fppt: 29 }, 'custom', { spl: 20, sppt: 26, fppt: 33 }, 'custom')),
+  } });
+  let view = await ready(h);
+  assert.equal(field(view, 'Edit settings for').props.selectedOption, 'charger');
+  assert.ok(field(view, 'Slow boost · +6 W'));
+  field(view, 'Sustained power · 20 W').props.onChange(22);
+  view = h.render();
+  assert.ok(field(view, 'Sustained power · 22 W'));
+  assert.equal(customSection(view).props.title, 'Custom limits · unsaved');
+  field(view, 'Separate boost limits').props.onChange(false);
+  await settle(); view = h.render();
+  assert.equal(field(view, 'Separate boost limits').props.checked, false);
+  assert.equal(customSection(view).props.title, 'Custom limits');
+  assert.ok(field(view, 'Sustained power · 20 W'), 'the charger keeps its saved SPL, not the draft');
+  assert.equal(field(view, 'Slow boost · +6 W'), undefined);
+  field(view, 'Edit settings for').props.onChange({ data: 'battery' }); view = h.render();
+  assert.equal(presetButton(view, 'custom').props.children, '> Custom');
+  assert.ok(field(view, 'Sustained power · 16 W'), 'the battery half keeps its own saved SPL');
+  field(view, 'Separate boost limits').props.onChange(true);
+  await settle(); view = h.render();
+  assert.ok(field(view, 'Slow boost · +6 W'), 'the battery keeps its stored Custom boosts');
+  assert.ok(field(view, 'Fast boost · +13 W'));
+  h.unmount();
+});
 test('preset buttons apply on click; the selected one is marked and disabled; Custom applies nothing', async () => {
   const h = mount(); await ready(h);
   assert.equal(presetButton(h.render(), 'custom').props.children, '> Custom');
