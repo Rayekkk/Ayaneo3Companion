@@ -49,8 +49,11 @@
 Settings come back after startup, sleep and charger changes, also while the menu is closed.
 
 **Safety:** if Fan Control hits an error, or the plugin unloads or the console goes to sleep, the fan returns to the
-console's automatic curve. On battery the power limits written stay at or below 30/35/40 W, and every hardware write is
-read back. Uninstalling turns charge bypass off and hands the fan, CPU settings, lighting and vibration back.
+console's automatic curve. On battery the power limits written stay at or below 30/35/40 W. Hardware writes that can be
+read back are checked against the hardware; TDP writes are the exception: `ryzenadj` reports success by its exit code,
+and its limits are read back and drift is corrected only where `ryzenadj --info` works (a kernel with `iomem=relaxed`).
+Companion still writes the limits again after every power-source change and wake. Uninstalling turns charge bypass off
+and hands the fan, CPU settings, lighting and vibration back.
 
 ## Requirements
 

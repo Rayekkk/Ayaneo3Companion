@@ -60,7 +60,9 @@ The ceilings are the ones the console's SMU accepts, measured on the Ryzen 7 884
 AYANEO 3 has no firmware TDP interface, so Companion writes the limits with a pinned,
 checksum-verified `ryzenadj` that it downloads once. The firmware lowers the sustained limit
 to 28 W on every charger change, so Companion writes the limits again after each power-source
-change and after sleep. On battery the limits written stay at or below 30/35/40 W
+change and wake, whether or not they can be read back. `ryzenadj` reports success by its exit
+code; Companion reads the limits back and corrects drift only where `ryzenadj --info` works
+(a kernel booted with `iomem=relaxed`). On battery the limits written stay at or below 30/35/40 W
 (SPL/SPPT/FPPT), because higher peaks under load can turn the console off; the panel keeps your
 values, and they apply in full as soon as the charger is connected. While PowerStation (another TDP service) runs, TDP changes are refused
 and the page says why; CPU Boost and EPP stay available. Settings from 1.2.x are carried over
@@ -279,8 +281,12 @@ I have not tested Bazzite. One owner reported that on Bazzite 44 everything they
 that Magic Modules stays on "detecting…" ([issue #3](https://github.com/Rayekkk/Ayaneo3Companion/issues/3)).
 
 Power limits, fan control, charging, speaker calibration and display were released only after they
-behaved correctly on the device. The fan goes back to automatic on any failure, and every hardware
-write is read back. More than 500 automated tests run on Linux and Windows for every change.
+behaved correctly on the device. The fan goes back to automatic on any failure, and hardware writes
+that can be read back are checked against the hardware. TDP writes are the exception: `ryzenadj`
+reports success by its exit code, and its limits are read back and drift is corrected only where
+`ryzenadj --info` works (a kernel with `iomem=relaxed`); Companion still writes them again after
+every power-source change and wake. More than 500 automated tests run on Linux and Windows for
+every change.
 
 Companion controls power, cooling, charging and speaker calibration on your console. It is provided as
 is, without warranty (see [LICENSE](../LICENSE)); use it at your own risk.
@@ -289,7 +295,7 @@ is, without warranty (see [LICENSE](../LICENSE)); use it at your own risk.
 
 | Area | System interface |
 |---|---|
-| TDP | Verified `ryzenadj` writing SPL, SPPT and FPPT |
+| TDP | Checksum-verified `ryzenadj` writing SPL, SPPT and FPPT; limits read back only where `--info` works |
 | CPU Boost / EPP | Kernel CPUFreq controls under sysfs |
 | Fan Control | `pwm1` of the `ayaneo-ec` hwmon interface, every value read back |
 | Vibration, lighting, TM Guard, buttons, modules | AYANEO's vendor HID protocol; FF Gain through Linux `FF_GAIN` |

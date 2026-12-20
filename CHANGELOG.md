@@ -35,7 +35,8 @@ All notable changes to AYANEO 3 Companion, newest first.
 - Ejecting or resetting modules keeps the controller's own lighting when you never chose one.
 
 **TDP**
-- A limit the firmware lowers some seconds after a charger change or a wake is corrected at once.
+- A limit the firmware lowers some seconds after a charger change or a wake is corrected at once
+  where `ryzenadj --info` works.
 
 **Battery**
 - Uninstalling turns **Bypass charging** off also when the driver it needs was not loaded yet.
