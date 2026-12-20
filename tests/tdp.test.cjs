@@ -35,7 +35,7 @@ function mount(options = {}) {
     if (left > 0) { deferrals.set(name, left - 1); return false; }
     return name in target;
   } });
-  const h = harness({ entry: 'src/tdp.tsx', component: 'TdpPage', keep: ['CpuPowerControlsSection'],
+  const h = harness({ entry: 'src/tdp.tsx', component: 'TdpPage', keep: options.renderCpu ? [] : ['CpuPowerControlsSection'],
     globals: { console: { ...console, error() {}, warn() {}, info() {} } },
     ui: { Router: router, findModuleExport() {}, showModal: node => { modals.push(node); } }, responses: table });
   // The backend gets the foreground game at once, and from then on only when it changes (the clock stands still).
@@ -836,4 +836,34 @@ test("a stale preset answer leaves the new game's Custom draft alone", async () 
     assert.equal(h.toasts.length, toasts, `${outcome}: the stale answer shows no toast`);
     h.unmount();
   }
+});
+test('while a CPU debounce is pending every TDP write control is disabled', async () => {
+  const controls = { ok: true, available: true, error: '', cpu_boost: { available: true, enabled: false, error: '' },
+    epp: { available: true, value: '64', numeric_value: 64, numeric_supported: true, profiles: [], min: 0, max: 255, error: '' } };
+  const h = mount({ game: 111, renderCpu: true, responses: {
+    get_cpu_power_controls: controls, set_epp: controls } });
+  await ready(h);
+  await settle();
+  let view = h.render();
+  const energy = field(view, 'CPU energy preference');
+  assert.ok(energy, 'the CPU section is shown');
+  energy.props.onChange(40);
+  view = h.render();
+  assert.ok(PRESETS.every(key => presetButton(view, key).props.disabled), 'every preset button is disabled');
+  assert.equal(button(view, 'Apply for Game 111').props.disabled, true);
+  assert.equal(field(view, 'Separate boost limits').props.disabled, true);
+  assert.equal(button(view, 'Delete profile for Game 111').props.disabled, true);
+  assert.equal(field(view, 'Enable TDP control').props.disabled, true);
+  assert.equal(scopeMenu(view).props.disabled, true);
+  assert.equal(count(h, 'set_epp'), 0, 'the debounce has not written yet');
+  h.fire(350); await settle();
+  view = h.render();
+  assert.equal(count(h, 'set_epp'), 1);
+  assert.equal(button(view, 'Apply for Game 111').props.disabled, false);
+  assert.ok(PRESETS.filter(key => key !== 'custom').every(key => !presetButton(view, key).props.disabled));
+  assert.equal(field(view, 'Separate boost limits').props.disabled, false);
+  assert.equal(button(view, 'Delete profile for Game 111').props.disabled, false);
+  assert.equal(field(view, 'Enable TDP control').props.disabled, false);
+  assert.equal(scopeMenu(view).props.disabled, false);
+  h.unmount();
 });

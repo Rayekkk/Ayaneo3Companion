@@ -236,7 +236,7 @@ export const powerSection = (s: TdpState) => {
           <ButtonItem
             layout="below"
             description={preset === key ? presetDescription : undefined}
-            disabled={preset === key || loading || !tdpAvailable}
+            disabled={cpuBusy || preset === key || loading || !tdpAvailable}
             onClick={() => void handlePresetChange(key)}
           >
             {preset === key ? `> ${PRESET_LABELS[key]}` : PRESET_LABELS[key]}
@@ -250,7 +250,7 @@ export const powerSection = (s: TdpState) => {
 export const customLimitsSection = (s: TdpState) => {
   const { beginOperation, operationCurrent, finishOperation, done, showError, failureFor, clearDraft, dirty,
     setDirty, dirtyRef, draftBaseRef, active, setActive, caps, minW, advancedTdpControl, loading,
-    tdpAvailable, operationLoading, editingAc, perGame, game, acSeparate, setTuning, setAcTuning, setSavedPreset,
+    tdpAvailable, cpuBusy, operationLoading, editingAc, perGame, game, acSeparate, setTuning, setAcTuning, setSavedPreset,
     setSavedAcPreset, setGlobalProfile } = s;
   const om      = offsetMax(active.spl, caps);
   const editActive = (next: Tuning) => {
@@ -331,7 +331,7 @@ export const customLimitsSection = (s: TdpState) => {
       </PanelSectionRow>
       </>}
       <PanelSectionRow>
-        <ButtonItem layout="below" onClick={apply} disabled={loading || !tdpAvailable}
+        <ButtonItem layout="below" onClick={apply} disabled={cpuBusy || loading || !tdpAvailable}
           description={failureFor("apply") ?? (dirty ? "Unsaved changes" : undefined)}>
           {operationLoading ? "Applying…"
             : editingAc && game ? `Apply for ${game.name} on charger`
@@ -349,7 +349,7 @@ export const moreSection = (s: TdpState) => {
     caps, minW, presets, setTuning, setAcTuning, perGame,
     setPerGame, setProfileExists, profileExists, setAcSeparate, setEditingAc, game, enabled,
     setSavedPreset, setSavedAcPreset, setGlobalProfile,
-    adoptGlobalSettings, loading, tdpAvailable, operationLoading, details, setDetails, info, cpuNote } = s;
+    adoptGlobalSettings, loading, tdpAvailable, cpuBusy, operationLoading, details, setDetails, info, cpuNote } = s;
   const deleteProfile = async () => {
     if (!game) return;
     const op = beginOperation();
@@ -437,12 +437,12 @@ export const moreSection = (s: TdpState) => {
           label="Separate boost limits"
           description={failureFor("advanced") ?? "Set slow and fast boost yourself in Custom."}
           checked={advancedTdpControl}
-          disabled={loading || !tdpAvailable}
+          disabled={cpuBusy || loading || !tdpAvailable}
           onChange={handleAdvancedTdpControlToggle}
         />
       </PanelSectionRow>
       {enabled && game && profileExists && <PanelSectionRow>
-        <ButtonItem layout="below" disabled={loading || !tdpAvailable}
+        <ButtonItem layout="below" disabled={cpuBusy || loading || !tdpAvailable}
           description={failureFor("delete") ?? (!tdpAvailable ? capsNow.tdpError : undefined)}
           onClick={() => confirmAction(`Delete profile for ${game.name}?`,
             `Its power, CPU Boost and energy settings are removed. ${game.name} will use Global settings.`,
