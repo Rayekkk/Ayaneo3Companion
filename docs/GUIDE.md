@@ -285,8 +285,7 @@ behaved correctly on the device. The fan goes back to automatic on any failure, 
 that can be read back are checked against the hardware. TDP writes are the exception: `ryzenadj`
 reports success by its exit code, and its limits are read back and drift is corrected only where
 `ryzenadj --info` works (a kernel with `iomem=relaxed`); Companion still writes them again after
-every power-source change and wake. More than 500 automated tests run on Linux and Windows for
-every change.
+every power-source change and wake. More than 500 automated tests cover Linux and Windows.
 
 Companion controls power, cooling, charging and speaker calibration on your console. It is provided as
 is, without warranty (see [LICENSE](../LICENSE)); use it at your own risk.
@@ -337,7 +336,8 @@ npm run package        # create artifacts/Ayaneo3Companion-<version>.zip
 ```
 
 Install the result through Decky's **Install plugin from ZIP**. `npm run check` runs all of it. GitHub Actions runs the Rust tests on Linux
-and Windows and checks the frontend and the built ZIP. Hardware calls are
+only (the aarch64 job is skipped because `plugin.json` lists no aarch64 backend) and checks the frontend and the built ZIP. Locally,
+`npm run test:rust` runs the Linux tests, or on Windows in Git Bash the Windows tests and the Linux ones in WSL. Hardware calls are
 mocked, so startup, sleep, charger changes, module swaps and the controller still need testing
 on an AYANEO 3.
 
