@@ -14,10 +14,11 @@ fn chosen() -> Console {
 }
 
 #[test]
-fn a_tm_press_costs_a_power_cycle_then_everything_comes_back() {
+fn a_tm_press_with_the_d_pad_held_costs_a_power_cycle_then_everything_comes_back() {
     let console = chosen();
     console.controller.desk.state().button_fix = true;
     console.press_tm();
+    console.firmware.lock().held_keys = vec![UP];
     console.firmware.lock().table.clear();
     let wait = console.tick();
     assert_eq!(wait, Duration::from_secs(2));
@@ -80,6 +81,11 @@ fn a_firmware_that_keeps_tm_mode_loses_its_power_three_times_only() {
     console.press_tm();
     console.firmware.lock().stubborn = true;
     console.run_for(400);
+    assert_eq!(
+        console.sent()[..2],
+        ["check", "custom"],
+        "the command first"
+    );
     let cycles = || {
         let records = console.env.diag.records();
         let cycles = records
@@ -101,7 +107,7 @@ fn a_firmware_that_keeps_tm_mode_loses_its_power_three_times_only() {
     assert_eq!(console.state("tm_guard_status"), "Monitoring");
     console.press_tm();
     console.run_for(10);
-    assert_eq!(cycles(), 4);
+    assert_eq!(cycles(), 3, "the command alone was enough");
     assert_eq!(console.state("tm_guard_recoveries"), 1);
 }
 
@@ -153,6 +159,7 @@ fn a_failed_button_table_is_tried_again_later_and_later() {
     let console = chosen();
     console.controller.desk.state().button_fix = true;
     console.press_tm();
+    console.firmware.lock().held_keys = vec![UP];
     console.firmware.lock().deaf = vec![0x05];
     console.run_for(8);
     let stores = || console.sent().iter().filter(|word| *word == "save").count();
@@ -206,7 +213,9 @@ fn a_stop_during_the_loss_of_power_gives_it_back_at_once() {
 fn a_controller_that_kept_its_power_is_not_switched() {
     let console = chosen();
     console.press_tm();
-    // on, as far as can be read, but it cannot be turned off
+    console.firmware.lock().held_keys = vec![UP];
+    // on, as far as can be read, but it cannot be turned off: the arrow stays too
+    console.firmware.lock().power_losses = usize::MAX;
     let power = console.path(POWER);
     let readonly = |on| {
         let mut rights = std::fs::metadata(&power).unwrap().permissions();
@@ -227,7 +236,7 @@ fn a_controller_that_kept_its_power_is_not_switched() {
 }
 
 #[test]
-fn a_tm_press_soon_after_a_module_swap_still_costs_a_power_cycle() {
+fn the_power_a_module_swap_gave_counts_for_no_later_tm_press() {
     run(async {
         let console = chosen();
         console.call("eject_modules", json!("left")).await.unwrap();
@@ -239,6 +248,7 @@ fn a_tm_press_soon_after_a_module_swap_still_costs_a_power_cycle() {
         assert_eq!(console.state("tm_guard_status"), "Monitoring");
         console.sent();
         console.press_tm();
+        console.firmware.lock().held_keys = vec![UP];
         console.tick();
         assert_eq!(
             console.sent(),
@@ -343,4 +353,71 @@ fn the_gamepad_of_tm_mode_is_hidden_only_while_tm_guard_is_on() {
     async fn call(console: &Console, on: bool) {
         console.call("set_tm_guard", json!(on)).await.unwrap();
     }
+}
+
+#[test]
+fn a_tm_press_without_the_d_pad_costs_no_power() {
+    let console = chosen();
+    console.controller.desk.state().button_fix = true;
+    console.press_tm();
+    console.firmware.lock().table.clear();
+    console.tick();
+    let sent = console.sent();
+    assert_eq!(sent, ["check", "custom", "check", "look", "check"]);
+    assert_eq!(console.firmware.lock().usb_resets, ["dev/bus/usb/001/007"]);
+    assert_eq!(console.state("tm_guard_status"), "Custom mode restored");
+    assert_eq!(console.state("tm_guard_recoveries"), 1);
+    console.run_for(5);
+    assert_eq!(console.firmware.lock().power_losses, 0);
+    assert_eq!(console.firmware.lock().table[&0x12], [2, 0, 0x0F]);
+    assert_eq!(console.state("tm_guard_status"), "Monitoring");
+    // and so does the next press
+    console.press_tm();
+    console.run_for(5);
+    assert_eq!(console.firmware.lock().power_losses, 0);
+    assert_eq!(console.state("tm_guard_recoveries"), 2);
+}
+
+#[test]
+fn an_arrow_that_the_command_left_latched_costs_the_power_cycle_at_the_next_look() {
+    let console = chosen();
+    console.press_tm();
+    console.tick();
+    assert_eq!(console.state("tm_guard_recoveries"), 1);
+    console.firmware.lock().held_keys = vec![UP];
+    console.env.clock.advance(Duration::from_millis(500));
+    assert_eq!(console.tick(), Duration::from_secs(2));
+    console.run_for(8);
+    assert_eq!(console.firmware.lock().power_losses, 1);
+    assert!(console.firmware.lock().held_keys.is_empty());
+    assert_eq!(console.state("tm_guard_status"), "Monitoring");
+}
+
+/// The vendor node comes first: a command then could meet the gamepad in the middle of its enumeration.
+#[test]
+fn no_command_is_sent_before_the_gamepad_of_tm_mode_is_there() {
+    let press = |console: &Console| {
+        console.firmware.lock().mode = 3;
+        console.renew(HIDRAW);
+    };
+    let half = Duration::from_millis(500);
+    let console = chosen();
+    press(&console);
+    console.tick();
+    assert_eq!(console.sent(), ["check"]);
+    assert_eq!(console.state("tm_guard_status"), "Leaving TM mode");
+    usb_pad(&console.root, ["4001", "0428"]);
+    console.env.clock.advance(half);
+    console.tick();
+    assert!(console.sent().contains(&"custom".to_owned()));
+    // one that keeps its ordinary identity is not waited for longer than it can take
+    let console = chosen();
+    press(&console);
+    for _ in 0..3 {
+        console.tick();
+        assert!(!console.sent().contains(&"custom".to_owned()));
+        console.env.clock.advance(half);
+    }
+    console.tick();
+    assert!(console.sent().contains(&"custom".to_owned()));
 }

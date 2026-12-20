@@ -13,7 +13,8 @@ use std::time::Duration;
 use dk::Error;
 
 use super::buttons::restart_input_plumber;
-use super::hid::{self, Node, Talk};
+use super::evdev::stale_pads;
+use super::hid::{self, Node, Talk, token};
 use super::modules::{Phase, Slot, slots};
 use super::protocol::Report;
 use super::session::{Desk, Owned, Session, power_on};
@@ -28,6 +29,8 @@ const TICK: Duration = Duration::from_millis(500);
 pub const CHECK: Duration = Duration::from_secs(5);
 const RETRY: Duration = Duration::from_secs(2);
 const SECOND: Duration = Duration::from_secs(1);
+/// After a TM press the gamepad shows up this long after the vendor node at most (0.6 s measured).
+const ENUMERATES: Duration = Duration::from_millis(1500);
 const LONGEST: Duration = Duration::from_secs(30);
 /// Each try to write the button table moves the modules' motors and wears the controller's memory.
 const BUTTONS_FIRST: Duration = Duration::from_secs(10);
@@ -39,6 +42,8 @@ const STUCK: &str = "Could not leave TM mode; press TM until the light is white"
 pub struct Timing {
     check: Duration,
     node: Duration,
+    /// When the vendor node in use was found.
+    node_found: Duration,
     gain: Duration,
     buttons: Duration,
     firmware: Duration,
@@ -71,6 +76,8 @@ enum Found {
     TmMode,
     /// TM mode or a latched arrow that three losses of power did not end.
     Stuck,
+    /// In TM mode, and its gamepad still enumerates: no command may come in between.
+    Arriving,
     /// Its power was cut; it comes back in a moment.
     Cycled,
     /// TM Guard brought custom mode back.
@@ -84,7 +91,7 @@ impl Found {
         match self {
             Found::Unchanged => None,
             Found::Nothing => Some("Waiting for controller"),
-            Found::Cycled => Some("Leaving TM mode"),
+            Found::Arriving | Found::Cycled => Some("Leaving TM mode"),
             Found::Stuck => Some(STUCK),
             Found::Switched => Some("Custom mode restored"),
             Found::TmMode | Found::Custom => Some("Monitoring"),
@@ -248,6 +255,7 @@ impl Session<'_> {
                 // a new node is a controller that started anew
                 self.memory.node = Some(node.clone());
                 self.memory.force = true;
+                self.memory.timing.node_found = self.now();
                 self.memory.timing.ask_now();
                 self.publish(|state| {
                     state.supported = Some(true);
@@ -271,7 +279,9 @@ impl Session<'_> {
 
     fn follow_controller(&mut self) -> Result<Found, Error> {
         let failing = !self.memory.timing.check_wait.is_zero();
+        // also the gamepad of TM mode, which may show up after the switch
         let pad = self.pad().map(|pad| pad.token);
+        let pad = pad.or_else(|| token(stale_pads(&self.op.env.root).first()?));
         if pad != self.memory.pad {
             self.memory.pad = pad;
             if !failing {
@@ -298,13 +308,21 @@ impl Session<'_> {
         let mut answer = talk.check()?;
         let mut switched = false;
         if guard && Report(&answer).in_tm_mode() {
-            let step = self.memory.tm.in_tm_mode(self.now());
+            let (now, held) = (self.now(), self.arrow_held());
+            let step = self.memory.tm.in_tm_mode(now, held);
+            let seen = now.saturating_sub(self.memory.timing.node_found);
+            if step == Step::Switch && seen < ENUMERATES && stale_pads(&self.op.env.root).is_empty()
+            {
+                self.memory.timing.check = now + TICK;
+                return Ok(Found::Arriving);
+            }
             if step == Step::Cycle {
                 drop(talk);
                 self.power_cycle()?;
                 return Ok(Found::Cycled);
             }
             if step == Step::Switch {
+                self.memory.tm.switching();
                 answer = self.leave_tm_mode(&mut talk, answer, true)?;
                 switched = true;
                 self.op.event("custom_mode_restored").log();
