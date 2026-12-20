@@ -59,8 +59,8 @@ and hands the fan, CPU settings, lighting and vibration back.
 
 | Requirement | Details |
 |---|---|
-| **Device** | AYANEO 3 OLED. Tested with the Ryzen 7 8840U and the Ryzen AI 9 HX 370. Other AYANEO handhelds are refused |
-| **System** | SteamOS, tested on 3.9.5 and 3.9.8. Fan Control needs SteamOS 3.9.8 or newer |
+| **Device** | AYANEO 3 OLED. Version 2.0.0 was tested on the Ryzen 7 8840U; the Ryzen AI 9 HX 370 was tested on earlier 1.x releases. Other AYANEO handhelds are refused |
+| **System** | SteamOS. Version 2.0.0 was tested on 3.9.8 with Decky 4.0.0; SteamOS 3.9.5 was tested on earlier 1.x releases. Fan Control needs SteamOS 3.9.8 or newer |
 | **Plugin loader** | [Decky Loader](https://decky.xyz) |
 | **Extra packages** | None. TDP downloads the verified `ryzenadj` helper once |
 
@@ -81,10 +81,10 @@ Not checked yet: Bazzite. One owner reports that it works there, [except Magic M
 
 ✅ supported · ⚠️ beta, not tested there · ➖ not needed there · ❌ not supported yet
 
-¹ Needs the kernel's `ayaneo-ec` fan interface: SteamOS 3.9.8 or newer. Everything else was also tested on SteamOS 3.9.5.
+¹ Needs the kernel's `ayaneo-ec` fan interface: SteamOS 3.9.8 or newer. Everything else was also tested on SteamOS 3.9.5 in earlier 1.x releases.
 ² Detection stays on "detecting…" on Bazzite 44 ([issue #3](https://github.com/Rayekkk/Ayaneo3Companion/issues/3)).
 
-Both processor variants (Ryzen 7 8840U and Ryzen AI 9 HX 370) were tested.
+Both processor variants (Ryzen 7 8840U and Ryzen AI 9 HX 370) were tested on earlier 1.x releases; 2.0.0 was tested on the 8840U.
 
 Every condition, model and check: [What was tested in the guide](docs/GUIDE.md#what-was-tested).
 

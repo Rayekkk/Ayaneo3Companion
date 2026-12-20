@@ -271,9 +271,9 @@ console's firmware; keep the backups folder if you may want the original values 
 
 ## What was tested
 
-Consoles: AYANEO 3 OLED with the Ryzen 7 8840U and with the Ryzen AI 9 HX 370, on SteamOS 3.9.5. Fan
-Control needs the kernel's `ayaneo-ec` fan interface, so it was tested on SteamOS 3.9.8 (kernel 7.2.15) and 3.10.
-Version 2.0.0 was tested on the Ryzen 7 8840U with SteamOS 3.9.8 and Decky 4.0.0.
+Version 2.0.0 was tested on an AYANEO 3 OLED with the Ryzen 7 8840U, SteamOS 3.9.8 (kernel 7.2.15) and Decky 4.0.0.
+Earlier 1.x releases were tested on AYANEO 3 OLED consoles with the Ryzen 7 8840U and the Ryzen AI 9 HX 370,
+on SteamOS 3.9.5. Fan Control needs the kernel's `ayaneo-ec` fan interface and was also tested on SteamOS 3.10.
 I tested every module in Gaming Mode, across sleep, restarts, plugin updates and reinstalls, with games
 and HDR content, module swaps and TM presses.
 
