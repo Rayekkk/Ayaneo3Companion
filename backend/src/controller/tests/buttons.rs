@@ -142,6 +142,40 @@ fn a_failure_brings_back_the_controller_the_files_and_input_plumber() {
     });
 }
 
+/// A stop while InputPlumber is being restarted must not leave the button table changed without the choice: the
+/// await ends within the unload budget and the table and the map go back.
+#[test]
+fn a_stop_ends_a_hanging_input_plumber_restart_and_puts_the_button_table_back() {
+    run(async {
+        let mut console = Console::saved(json!({"button_fix_enabled": false}));
+        let began = Arc::new(tokio::sync::Notify::new());
+        console.env.programs = Programs::fake(|_| ended(0, ""));
+        console.env.programs.hang("inputplumber", began.clone());
+        let (op, stop) = op(&console.env, Name::Controller, Kind::Work);
+        let call = console
+            .controller
+            .call(op, "set_button_fix", vec![json!(true)]);
+        let stopped = async {
+            let (answered, ()) = tokio::join!(call, async {
+                began.notified().await;
+                stop.request();
+            });
+            let error = answered.unwrap_err();
+            assert_eq!(error.name(), crate::core::work::STOPPED);
+            assert_eq!(console.settings(), json!({"button_fix_enabled": false}));
+            assert!(!console.path(MAP).exists());
+            assert_eq!(console.firmware.lock().table[&0x12], [0; 3]);
+            assert_eq!(console.firmware.lock().table[&0x13], [0; 3]);
+            uninstall(&console).await.unwrap();
+        };
+        let unloaded = tokio::time::timeout(crate::core::life::STOP_LIMIT, stopped).await;
+        assert!(
+            unloaded.is_ok(),
+            "the stop waited for the hung InputPlumber restart"
+        );
+    });
+}
+
 #[test]
 fn what_could_not_be_brought_back_is_named() {
     run(async {

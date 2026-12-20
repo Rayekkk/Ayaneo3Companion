@@ -160,7 +160,12 @@ pub async fn restart_input_plumber(op: &Op, wait: bool) -> Result<(), Error> {
     let queues = [waits[0], "--no-block", waits[1], waits[2]];
     let argv: &[&str] = if wait { &waits } else { &queues };
     let limit = Duration::from_secs(20);
-    let done = op.env.programs.run(argv, limit, Options::default()).await;
+    // Dropping the run kills the child (dk::process::run); a stop must not wait for the restart limit.
+    let done = tokio::select! {
+        biased;
+        error = op.interrupted() => return Err(error),
+        done = op.env.programs.run(argv, limit, Options::default()) => done,
+    };
     match done {
         Ok(done) if done.returncode == 0 => Ok(()),
         _ => Err(refusal("InputPlumber could not be restarted")),

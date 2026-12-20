@@ -14,6 +14,7 @@ use super::modules::{Phase, Slot};
 use super::protocol::{Action, CHECK, Config, Report, Side, number};
 use super::session::{BUTTONS_DUE, Desk, Owned, PATIENCE, Session, mark_buttons, power_on, undone};
 use crate::core::Op;
+use crate::core::work::STOPPED;
 use crate::diag::shown;
 use crate::ec::{self, Switch};
 
@@ -330,8 +331,14 @@ pub async fn set_button_fix(op: &Op, desk: &Arc<Desk>, on: bool) -> Result<(), E
     let undo = op.rollback();
     let undo = undo.blocking(move |op| Ok(undo_buttons(op, &shared, &before)));
     let mut failures = undo.await?;
-    if let Err(error) = buttons::restart_input_plumber(op, true).await {
-        failures.push(format!("InputPlumber: {}", shown(&error)));
+    // A stop ends the rollback's restart too: the table and files are back, InputPlumber is not waited for then.
+    if let Err(restart) = buttons::restart_input_plumber(op, true).await
+        && !(error.name() == STOPPED && restart.name() == STOPPED)
+    {
+        failures.push(format!("InputPlumber: {}", shown(&restart)));
+    }
+    if error.name() == STOPPED && failures.is_empty() {
+        return Err(error);
     }
     let restored = "previous bindings restored";
     Err(undone(&error, &failures, restored, "rollback failed"))

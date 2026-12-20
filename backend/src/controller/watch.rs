@@ -115,6 +115,7 @@ pub async fn watch(op: Op, desk: Arc<Desk>, restart: bool) -> Result<(), Error> 
             op.check()?;
             match restart_input_plumber(&op, true).await {
                 Ok(()) => apply_map = false,
+                Err(error) if error.name() == STOPPED => return Err(error),
                 Err(error) => {
                     map_due = tokio::time::Instant::now() + longer(&mut map_wait, RETRY, LONGEST);
                     let event = op.event("input_plumber_restart_failed").warning();
