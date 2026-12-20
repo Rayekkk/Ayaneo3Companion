@@ -30,7 +30,8 @@ All notable changes to AYANEO 3 Companion, newest first.
 - LC1 and RC1 work again after TM mode also when Decky restarts right after it, or when TM Guard is off.
 - The controller no longer stays without power when the plugin stops after an eject.
 - **Reset Magic Modules** also works right after an eject.
-- A TM press no longer shows Steam a second controller while **TM Guard** switches back.
+- A TM press no longer shows Steam a second controller while **TM Guard** switches back, and the controller works
+  again after about five seconds instead of nine: the controller loses its power only when the D-pad was held.
 - Ejecting or resetting modules keeps the controller's own lighting when you never chose one.
 
 **TDP**

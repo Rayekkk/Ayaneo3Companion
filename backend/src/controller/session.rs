@@ -146,6 +146,7 @@ pub struct Desk {
     pub devices: Box<dyn Devices>,
     state: Mutex<State>,
     memory: Mutex<Memory>,
+    plumber: Mutex<super::hide::Plumber>,
 }
 
 impl Desk {
@@ -154,7 +155,13 @@ impl Desk {
             devices,
             state: Mutex::new(state),
             memory: Mutex::default(),
+            plumber: Mutex::default(),
         }
+    }
+
+    /// Where InputPlumber runs.
+    pub fn plumber(&self) -> MutexGuard<'_, super::hide::Plumber> {
+        self.plumber.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// Held for a moment only, never during an exchange.

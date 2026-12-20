@@ -132,8 +132,8 @@ those names. Both QAM button variants of the firmware are recognised.
 
 **TM Guard** (on by default) undoes an accidental press of the TM button: it switches the
 controller back to the gamepad mode and restores your lighting, vibration and buttons. The
-controller does not respond for about six seconds while it does; Steam and games keep seeing
-the same controller. Turn TM Guard off when you want to use
+controller does not respond for about five seconds while it does (about nine when the D-pad was held);
+Steam and games keep seeing the same controller. Turn TM Guard off when you want to use
 a TM mode on purpose.
 
 <a href="screenshots/key-binding.png"><img src="screenshots/key-binding.png" alt="Fix key binding and TM Guard switches" width="360"></a>
@@ -306,10 +306,11 @@ controller's own status report, not by an acknowledgement alone. Background moni
 charge bypass, the controller and FF Gain as saved after startup, sleep, charger changes and
 module swaps. Page refreshes pause while Quick Access is hidden.
 
-TM Guard watches the controller's mode. When TM leaves the gamepad mode, it cuts the
-controller's power through the EC for two seconds, switches back, resets the gamepad's USB port
-and reprograms the buttons. Without the power cycle a D-pad direction from TM mode could stay
-latched as a held arrow key. It stops after three attempts in a row.
+TM Guard watches the controller's mode. When TM leaves the gamepad mode, it switches back, resets
+the gamepad's USB port and reprograms the buttons. With the D-pad held, a switch by command alone would
+leave a direction latched as a held arrow key, so then it first cuts the controller's power through the EC
+for two seconds. It stops after three such attempts in a row. While TM Guard is on, Steam sees only
+InputPlumber's gamepad: the gamepads the controller shows during TM mode are hidden from it.
 
 The updater accepts only this plugin's stable release ZIP and checks its SHA-256 digest, paths,
 sizes and plugin identity before saving it.

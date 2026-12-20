@@ -34,7 +34,7 @@ use dk::rpc::{fail, ok};
 use dk::{Error, Map, Value};
 
 use self::hid::{Devices, System};
-use self::hide::hide_tm_pad;
+use self::hide::hide;
 use self::modules::{Phase, Slot, slots};
 use self::protocol::{Side, number};
 use self::session::{Desk, State};
@@ -150,7 +150,7 @@ impl Module for Controller {
             });
             prepare(&op).await;
             let guard = self.desk.state().guard;
-            hide_tm_pad(&op, guard).await;
+            hide(&op, &self.desk, guard).await;
             self.look(op.clone()).await?;
             op.check()?;
             let desk = self.desk.clone();
@@ -202,7 +202,7 @@ impl Module for Controller {
                     let on = boolean(&args)?;
                     let change = move |op: &Op, desk: &Desk| calls::set_guard(op, desk, on);
                     self.change(op, change).await?;
-                    hide_tm_pad(op, on).await;
+                    hide(op, &self.desk, on).await;
                 }
                 _ => return Err(not_implemented(rpc)),
             }
@@ -226,7 +226,7 @@ impl Module for Controller {
             match device::supported(&op.env.root) {
                 true => {
                     let powered = self.change(&op, calls::give_power).await;
-                    hide_tm_pad(&op, false).await;
+                    hide(&op, &self.desk, false).await;
                     powered
                 }
                 false => Ok(()),

@@ -1,63 +1,115 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 
-//! TM mode shows another gamepad for the seconds TM Guard needs to leave it. InputPlumber does not know it, so Steam would
-//! take it for a second controller in the middle of a game. A udev rule closes its nodes to everyone but root.
+//! Steam is to see the one gamepad InputPlumber makes, also while TM Guard leaves TM mode:
 //!
-//! The rule is in /run: it ends with the console's next start, whatever happens to the plugin. It is there only while TM
-//! Guard is on, because a TM mode chosen on purpose needs this gamepad.
+//! - TM mode shows another gamepad (4001:0428), which InputPlumber does not know.
+//! - The internal gamepad (045e:028e) comes back as a new node after a TM press. InputPlumber hides each node only once it
+//!   is there, so Steam can open it first and keep a second controller.
+//!
+//! A udev rule closes both to everyone but root; InputPlumber runs as root. The internal gamepad is closed only while
+//! InputPlumber runs, because without it Steam has only that one. The rule is in /run, so it ends with the console's
+//! next start, and is there only while TM Guard is on: a TM mode chosen on purpose needs its gamepad.
 
+use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use dk::Error;
 use dk::fs::{Content, WriteOptions};
 use dk::process::Options;
 
-use crate::core::Op;
+use super::session::Desk;
+use crate::core::device::processes;
+use crate::core::{Op, Root};
 
 /// After the rules that give the desktop user access (60, 70), before the one that applies it (73).
 pub const RULE: &str = "run/udev/rules.d/72-ayaneo3companion-tm.rules";
-const TEXT: &str = "# AYANEO 3 Companion: the gamepad of TM mode stays hidden while TM Guard leaves that mode.\n\
-    SUBSYSTEM==\"input|hidraw\", ATTRS{idVendor}==\"4001\", ATTRS{idProduct}==\"0428\", TAG-=\"uaccess\", \
-    OWNER=\"root\", GROUP=\"root\", MODE=\"0000\"\n";
+const HEAD: &str =
+    "# AYANEO 3 Companion: Steam sees only InputPlumber's gamepad while TM Guard leaves TM mode.\n";
+const CLOSED: &str = "TAG-=\"uaccess\", OWNER=\"root\", GROUP=\"root\", MODE=\"0000\"";
+const TM_PAD: &str =
+    "SUBSYSTEM==\"input|hidraw\", ATTRS{idVendor}==\"4001\", ATTRS{idProduct}==\"0428\", ";
+/// On the internal port of the 8840U and of the HX 370: an Xbox controller plugged in stays Steam's.
+const PATHS: &str = "pci-0000:c4:00.3-usb-0:2:1.0|pci-0000:c7:00.0-usb-0:2:1.0";
 
-/// Hide that gamepad from now on, or no longer. Only for comfort: a failure is logged and stops nothing.
-pub async fn hide_tm_pad(op: &Op, hide: bool) {
-    if let Err(error) = change(op, hide).await {
+fn text(internal: bool) -> String {
+    let mut text = format!("{HEAD}{TM_PAD}{CLOSED}\n");
+    if internal {
+        text += "SUBSYSTEM==\"input\", KERNEL==\"event*|js*\", ENV{ID_VENDOR_ID}==\"045e\", ENV{ID_MODEL_ID}==\"028e\", \
+                 ENV{ID_PATH}==\"";
+        text += &format!("{PATHS}\", {CLOSED}\n");
+    }
+    text
+}
+
+/// Where InputPlumber runs, found again only when it is gone.
+#[derive(Default)]
+pub struct Plumber(Option<PathBuf>);
+
+impl Plumber {
+    /// Whether it runs now (in a thread).
+    pub fn running(&mut self, root: &Root) -> bool {
+        let comm = |folder: &PathBuf| std::fs::read_to_string(folder.join("comm"));
+        let is_it = |folder: &PathBuf| comm(folder).is_ok_and(|name| name.trim() == "inputplumber");
+        if !self.0.as_ref().is_some_and(is_it) {
+            self.0 = processes(root).find(is_it);
+        }
+        self.0.is_some()
+    }
+}
+
+/// Have the rule that fits TM Guard and InputPlumber now. Only for comfort: a failure is logged and stops nothing.
+pub async fn hide(op: &Op, desk: &Arc<Desk>, guard: bool) {
+    if let Err(error) = change(op, desk.clone(), guard).await {
         let event = op.event("tm_gamepad_rule_failed").warning();
         event.error(&error).log();
     }
 }
 
-async fn change(op: &Op, hide: bool) -> Result<(), Error> {
+async fn change(op: &Op, desk: Arc<Desk>, guard: bool) -> Result<(), Error> {
     let changed = op.blocking(move |op| {
         op.require("TM Guard")?;
+        let running = guard && desk.plumber().running(&op.env.root);
+        let wanted = guard.then(|| text(running));
         let path = op.env.root.path(RULE);
-        let there = std::fs::read(&path).ok();
-        if there.as_deref() == hide.then_some(TEXT.as_bytes()) {
-            return Ok(false);
+        let there = std::fs::read_to_string(&path).ok();
+        if there == wanted {
+            return Ok(None);
         }
-        match hide {
-            true => {
+        match &wanted {
+            Some(text) => {
                 let options = WriteOptions {
                     mode: Some(0o644),
                     no_links: Some(true),
                     ..WriteOptions::default()
                 };
-                dk::fs::write_atomic(&path, Content::Bytes(TEXT.as_bytes()), &options)?;
+                dk::fs::write_atomic(&path, Content::Bytes(text.as_bytes()), &options)?;
             }
-            false => std::fs::remove_file(&path)?,
+            None => std::fs::remove_file(&path)?,
         }
-        Ok(true)
+        let closed = |text: &Option<String>| text.as_ref().is_some_and(|t| t.contains(PATHS));
+        Ok(Some(closed(&there) && !closed(&wanted)))
     });
-    if changed.await? {
-        let argv = ["/usr/bin/udevadm", "control", "--reload"];
-        let options = Options {
-            check: true,
-            ..Options::default()
-        };
-        let limit = Duration::from_secs(2);
-        op.env.programs.run(&argv, limit, options).await?;
+    let Some(opened) = changed.await? else {
+        return Ok(());
+    };
+    let options = || Options {
+        check: true,
+        ..Options::default()
+    };
+    let limit = Duration::from_secs(2);
+    let reload = ["/usr/bin/udevadm", "control", "--reload"];
+    op.env.programs.run(&reload, limit, options()).await?;
+    if opened {
+        // the internal gamepad's nodes keep the closed mode until udev looks at them again
+        let trigger = [
+            "/usr/bin/udevadm",
+            "trigger",
+            "--action=change",
+            "--subsystem-match=input",
+        ];
+        op.env.programs.run(&trigger, limit, options()).await?;
     }
     Ok(())
 }

@@ -29,6 +29,8 @@ const TICK: Duration = Duration::from_millis(500);
 pub const CHECK: Duration = Duration::from_secs(5);
 const RETRY: Duration = Duration::from_secs(2);
 const SECOND: Duration = Duration::from_secs(1);
+/// How often InputPlumber is looked for.
+const PLUMBER: Duration = Duration::from_secs(2);
 /// After a TM press the gamepad shows up this long after the vendor node at most (0.6 s measured).
 const ENUMERATES: Duration = Duration::from_millis(1500);
 const LONGEST: Duration = Duration::from_secs(30);
@@ -108,8 +110,15 @@ pub async fn watch(op: Op, desk: Arc<Desk>, restart: bool) -> Result<(), Error> 
     let mut clock = ResumeWatch::new(&op.env.clock);
     let mut slept = false;
     let mut wait = TICK;
+    let mut looked = tokio::time::Instant::now();
     loop {
         op.sleep(wait).await?;
+        // InputPlumber may stop or start meanwhile
+        if looked.elapsed() >= PLUMBER {
+            looked = tokio::time::Instant::now();
+            let guard = desk.state().guard;
+            super::hide::hide(&op, &desk, guard).await;
+        }
         slept |= clock.resumed();
         let (desk, woke) = (desk.clone(), slept);
         let tick = op.blocking(move |op| {

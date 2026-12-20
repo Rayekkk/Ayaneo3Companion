@@ -316,43 +316,48 @@ fn the_button_table_is_written_after_the_user_left_tm_mode_by_hand() {
     });
 }
 
-/// Steam takes the gamepad of TM mode for a second controller; a TM mode chosen on purpose needs it.
+/// Steam is to see InputPlumber's gamepad alone; a TM mode chosen on purpose needs its own, and without InputPlumber Steam
+/// has only the internal one.
 #[test]
-fn the_gamepad_of_tm_mode_is_hidden_only_while_tm_guard_is_on() {
+fn the_gamepads_steam_could_take_for_a_second_one_are_hidden_while_tm_guard_and_inputplumber_run() {
     use crate::controller::hide::RULE;
     const RELOAD: &str = "/usr/bin/udevadm control --reload";
+    const TRIGGER: &str = "/usr/bin/udevadm trigger --action=change --subsystem-match=input";
     run(async {
         let console = chosen();
-        let there = || console.path(RULE).exists();
-        let reloads = || {
-            let ran = console.env.programs.ran();
-            ran.iter().filter(|line| *line == RELOAD).count()
-        };
+        let rule = || std::fs::read_to_string(console.path(RULE)).ok();
+        let internal = || rule().is_some_and(|rule| rule.contains("pci-0000:c4:00.3-usb-0:2:1.0"));
+        let ran = || console.env.programs.ran();
         let start = || console.controller.start(console.op(Kind::Start));
         start().await.unwrap();
-        assert!(there() && reloads() == 1);
-        let rule = console.root.read(RULE);
+        let tm = rule().unwrap();
         for part in ["4001", "0428", "MODE=\"0000\"", "input|hidraw"] {
-            assert!(rule.contains(part), "{rule}");
+            assert!(tm.contains(part), "{tm}");
         }
-        call(&console, true).await;
-        assert!(there() && reloads() == 0, "nothing changed");
-        call(&console, false).await;
-        assert!(!there() && reloads() == 1);
-        call(&console, true).await;
-        assert!(there() && reloads() == 1);
+        assert!(
+            !internal(),
+            "no InputPlumber: Steam has only the internal gamepad"
+        );
+        assert_eq!(ran(), [RELOAD]);
+        console.root.write("proc/321/comm", "inputplumber\n");
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        assert!(internal() && ran() == [RELOAD]);
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        assert_eq!(ran(), [""; 0], "nothing changed");
+        std::fs::remove_dir_all(console.path("proc/321")).unwrap();
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        assert!(rule().is_some() && !internal());
+        assert_eq!(ran(), [RELOAD, TRIGGER], "its nodes are opened again");
+        console.root.write("proc/654/comm", "inputplumber\n");
+        console.call("set_tm_guard", json!(false)).await.unwrap();
+        assert!(rule().is_none());
+        console.call("set_tm_guard", json!(true)).await.unwrap();
+        assert!(internal());
+        ran();
         let unload = console.controller.unload(console.op(Kind::Cleanup));
         unload.await.unwrap();
-        assert!(!there() && reloads() == 1);
-        let off = [("tm_guard_enabled", Some(json!(false)))];
-        console.env.saved.update(&off).unwrap();
-        start().await.unwrap();
-        assert!(!there() && reloads() == 0);
+        assert!(rule().is_none() && ran() == [RELOAD, TRIGGER]);
     });
-
-    async fn call(console: &Console, on: bool) {
-        console.call("set_tm_guard", json!(on)).await.unwrap();
-    }
 }
 
 #[test]
