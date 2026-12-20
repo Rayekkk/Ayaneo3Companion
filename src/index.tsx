@@ -485,7 +485,7 @@ const Content: FC = () => {
         { destructive: true })} />}
 
     {activeSection === "about" && <AboutPage name="AYANEO 3 Companion" version={state.version}
-      description="All-in-one AYANEO 3 hardware controls for Decky Loader." license="BSD-3-Clause" source="github.com/Rayekkk/Ayaneo3Companion"
+      description="All-in-one AYANEO 3 hardware controls for Decky Loader." license="GPL-3.0-or-later" source="github.com/Rayekkk/Ayaneo3Companion"
       credits={[["Included modules", "TDP & CPU · Fan Control · Vibration · Lighting · Key binding · Magic Modules · Battery · Audio · OLED display"]]}
       updates={updates ?? undefined} home={homeDir} install={INSTALL} />}
 
