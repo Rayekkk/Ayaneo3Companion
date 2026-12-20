@@ -7,7 +7,8 @@
 //!   input nodes.
 //! - [`session`]: the controller held, and the steps every change is made of; [`calls`] are the user's changes.
 //! - [`watch`]: the one monitor, which brings back what a TM press, a sleep, a module swap or the firmware changed.
-//! - [`modules`], [`tm`]: what is known of the modules and of TM mode; [`buttons`]: InputPlumber's map.
+//! - [`modules`], [`tm`]: what is known of the modules and of TM mode; [`buttons`]: InputPlumber's map;
+//!   [`hide`]: the gamepad of TM mode, kept from Steam.
 //!
 //! Without a saved choice the plugin writes no lights and no vibration: it shows the controller's own, and a command
 //! that has to carry them (an eject, a reset, the button table) carries exactly what the controller reports.
@@ -16,6 +17,7 @@ mod buttons;
 mod calls;
 mod evdev;
 mod hid;
+mod hide;
 mod modules;
 mod protocol;
 mod session;
@@ -32,6 +34,7 @@ use dk::rpc::{fail, ok};
 use dk::{Error, Map, Value};
 
 use self::hid::{Devices, System};
+use self::hide::hide_tm_pad;
 use self::modules::{Phase, Slot, slots};
 use self::protocol::{Side, number};
 use self::session::{Desk, State};
@@ -146,6 +149,8 @@ impl Module for Controller {
                 false
             });
             prepare(&op).await;
+            let guard = self.desk.state().guard;
+            hide_tm_pad(&op, guard).await;
             self.look(op.clone()).await?;
             op.check()?;
             let desk = self.desk.clone();
@@ -197,6 +202,7 @@ impl Module for Controller {
                     let on = boolean(&args)?;
                     let change = move |op: &Op, desk: &Desk| calls::set_guard(op, desk, on);
                     self.change(op, change).await?;
+                    hide_tm_pad(op, on).await;
                 }
                 _ => return Err(not_implemented(rpc)),
             }
@@ -218,7 +224,11 @@ impl Module for Controller {
                 monitor.stop().await;
             }
             match device::supported(&op.env.root) {
-                true => self.change(&op, calls::give_power).await,
+                true => {
+                    let powered = self.change(&op, calls::give_power).await;
+                    hide_tm_pad(&op, false).await;
+                    powered
+                }
                 false => Ok(()),
             }
         })

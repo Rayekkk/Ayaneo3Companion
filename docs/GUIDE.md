@@ -132,7 +132,8 @@ those names. Both QAM button variants of the firmware are recognised.
 
 **TM Guard** (on by default) undoes an accidental press of the TM button: it switches the
 controller back to the gamepad mode and restores your lighting, vibration and buttons. The
-controller is off for about two seconds while it does. Turn TM Guard off when you want to use
+controller does not respond for about six seconds while it does; Steam and games keep seeing
+the same controller. Turn TM Guard off when you want to use
 a TM mode on purpose.
 
 <a href="screenshots/key-binding.png"><img src="screenshots/key-binding.png" alt="Fix key binding and TM Guard switches" width="360"></a>

@@ -157,6 +157,12 @@ fn what_could_not_be_brought_back_is_named() {
     });
 }
 
+/// The programs since the last call, without the rule of TM Guard.
+fn ran(console: &Console) -> Vec<String> {
+    let ran = console.env.programs.ran().into_iter();
+    ran.filter(|line| !line.contains("udevadm")).collect()
+}
+
 #[test]
 fn a_start_brings_the_binding_to_what_was_chosen() {
     run(async {
@@ -164,13 +170,13 @@ fn a_start_brings_the_binding_to_what_was_chosen() {
         let console = Console::saved(json!({"button_fix_enabled": true}));
         start(&console).await;
         assert_eq!(console.root.read(MAP), asset(&console));
-        assert_eq!(console.env.programs.ran(), [RESTART]);
+        assert_eq!(ran(&console), [RESTART]);
         assert!(console.sent().contains(&"table".to_owned()));
         // the next start finds all in place
         let next = Console::saved(json!({"button_fix_enabled": true}));
         next.root.write(MAP, asset(&next));
         start(&next).await;
-        assert_eq!(next.env.programs.ran(), [""; 0]);
+        assert_eq!(ran(&next), [""; 0]);
         assert_eq!(next.sent(), ["check"]);
         assert_eq!(next.state("button_fix_installed"), true);
 
@@ -189,7 +195,7 @@ fn a_start_brings_the_binding_to_what_was_chosen() {
         console.root.write(MAP, asset(&console));
         start(&console).await;
         assert!(!console.path(MAP).exists());
-        assert_eq!(console.env.programs.ran(), [RESTART]);
+        assert_eq!(ran(&console), [RESTART]);
 
         // never chosen, or another program's file
         for foreign in [false, true] {
@@ -199,7 +205,7 @@ fn a_start_brings_the_binding_to_what_was_chosen() {
             }
             start(&console).await;
             assert_eq!(console.path(MAP).exists(), foreign);
-            assert_eq!(console.env.programs.ran(), [""; 0]);
+            assert_eq!(ran(&console), [""; 0]);
             assert_eq!(console.settings(), json!({}));
         }
     });

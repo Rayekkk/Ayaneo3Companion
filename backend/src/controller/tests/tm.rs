@@ -305,3 +305,42 @@ fn the_button_table_is_written_after_the_user_left_tm_mode_by_hand() {
         );
     });
 }
+
+/// Steam takes the gamepad of TM mode for a second controller; a TM mode chosen on purpose needs it.
+#[test]
+fn the_gamepad_of_tm_mode_is_hidden_only_while_tm_guard_is_on() {
+    use crate::controller::hide::RULE;
+    const RELOAD: &str = "/usr/bin/udevadm control --reload";
+    run(async {
+        let console = chosen();
+        let there = || console.path(RULE).exists();
+        let reloads = || {
+            let ran = console.env.programs.ran();
+            ran.iter().filter(|line| *line == RELOAD).count()
+        };
+        let start = || console.controller.start(console.op(Kind::Start));
+        start().await.unwrap();
+        assert!(there() && reloads() == 1);
+        let rule = console.root.read(RULE);
+        for part in ["4001", "0428", "MODE=\"0000\"", "input|hidraw"] {
+            assert!(rule.contains(part), "{rule}");
+        }
+        call(&console, true).await;
+        assert!(there() && reloads() == 0, "nothing changed");
+        call(&console, false).await;
+        assert!(!there() && reloads() == 1);
+        call(&console, true).await;
+        assert!(there() && reloads() == 1);
+        let unload = console.controller.unload(console.op(Kind::Cleanup));
+        unload.await.unwrap();
+        assert!(!there() && reloads() == 1);
+        let off = [("tm_guard_enabled", Some(json!(false)))];
+        console.env.saved.update(&off).unwrap();
+        start().await.unwrap();
+        assert!(!there() && reloads() == 0);
+    });
+
+    async fn call(console: &Console, on: bool) {
+        console.call("set_tm_guard", json!(on)).await.unwrap();
+    }
+}
