@@ -4,6 +4,10 @@ All notable changes to AYANEO 3 Companion, newest first.
 
 ## [2.0.0] - 2026-12-20
 
+### ✨ Added
+
+- **Settings:** when the settings file is damaged beyond recovery, **Reset settings** brings the controls back.
+
 ### 🔧 Changed
 
 - **Plugin:** the whole backend is rewritten as a native program; settings and files of 1.x are kept.

@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 // Helpers shared by the Decky pages: D2 answers and the running app watcher (rows and dialogs are in ui.tsx).
 import { watchRunningApp as watch, type GameClient } from "@rayek/deckykit/frontend/steamInternals";
 import type { Result } from "@rayek/deckykit/frontend/result";

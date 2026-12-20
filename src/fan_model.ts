@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 // Fan Control texts and curve editing for the Fan page.
 // LegionGo2Companion's desktop/native/fan.mjs for the AYANEO 3: speeds are the EC's duty in percent.
 

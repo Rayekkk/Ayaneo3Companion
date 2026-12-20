@@ -327,6 +327,26 @@ test('backend diagnostics, missing capabilities and an unavailable backend repla
   }
 });
 
+test('lost settings can be reset from the panel after a confirmation, and the outcome is a toast', async () => {
+  const dialogs = [], toasts = [];
+  const h = panel({ keep: KEEP, ui: { Router: { MainRunningApp: null }, showModal() {} },
+    modules: { '@rayek/deckykit/frontend/ui': { ActionButton: 'ActionButton', PageShell: ({ children }) => children,
+      confirmAction: (...args) => dialogs.push(args), notify: (...args) => toasts.push(args),
+      infoRow: (label, description) => ({ type: 'Field', props: { label, description } }) } } });
+  h.render(); h.respond('get_state', ok({ ...state, settings_error: 'No usable settings copy remains.' })); await settle();
+  const button = all(h.render()).find(n => n.type === 'ActionButton');
+  button.props.onClick();
+  assert.equal(count(h, 'reset_settings'), 0, 'nothing happens before the confirmation');
+  const [title, , label, confirm, options] = dialogs[0];
+  assert.deepEqual([title, label, options.destructive], ['Reset settings?', 'Reset', true]);
+  confirm(); h.respond('reset_settings', refused('The disk is full.')); await settle();
+  assert.deepEqual(toasts.pop(), ['Settings', 'The disk is full.']);
+  confirm(); h.respond('reset_settings', ok(state)); await settle();
+  assert.deepEqual(toasts.pop(), ['Settings', 'Settings were reset.']);
+  h.respond('get_state', ok(state)); await settle();
+  assert.equal(all(h.render()).some(n => n.type === 'ActionButton'), false);
+});
+
 test('About: the shared page with Updates last, on the plugin update RPCs, a ~/ path and its install text', async () => {
   const h = await ready(); const plugin = h.exports.default();
   open(h, 'About');

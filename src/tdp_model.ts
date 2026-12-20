@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 // TDP and CPU rules, texts and the Custom slider model of the TDP page, adapted from
 // LegionGo2Companion's desktop/native/tdp.mjs for the AYANEO 3 (RyzenAdj only, no Extras).
 

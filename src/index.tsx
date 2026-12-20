@@ -1,11 +1,12 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 // Copyright (c) 2026 Rayek
 // https://github.com/Rayekkk/Ayaneo3Companion
 
 import { callable, definePlugin, useQuickAccessVisible } from "@decky/api";
 import { DropdownItem, Field, PanelSection, PanelSectionRow, Spinner, staticClasses, ToggleField } from "@decky/ui";
 import { FC, useCallback, useEffect, useRef, useState } from "react";
-import { confirmAction, infoRow, notify, PageHeader, PageShell, SectionLink } from "@rayek/deckykit/frontend/ui";
+import { ActionButton, confirmAction, infoRow, notify, PageHeader, PageShell, SectionLink } from "@rayek/deckykit/frontend/ui";
 import { BumperTabs } from "@rayek/deckykit/frontend/tabs";
 import { unwrap } from "./shared";
 import { SLIDER_TRACK } from "@rayek/deckykit/frontend/steamInternals";
@@ -39,6 +40,7 @@ const ACTION_FIELDS: Record<ActionKey, ReadonlyArray<keyof State>> = {
 
 const getState = callable<[], Result<State>>("get_state");
 const getBatteryStatus = callable<[], Result<BatteryStatus>>("get_battery_status");
+const resetSettings = callable<[], Result<State>>("reset_settings");
 const getVersion = callable<[], Result<never> & { version?: string; home?: string }>("get_version");
 const checkForUpdates = callable<[], UpdateCheck>("check_for_updates");
 const performUpdate = callable<[string], UpdateDownload>("perform_update");
@@ -284,10 +286,18 @@ const Content: FC = () => {
     }
   };
 
+  // The dialog hides the panel, so the outcome is a toast.
+  const confirmReset = () => confirmAction("Reset settings?",
+    "Lighting, vibration, charging, key binding, speaker and display choices return to their defaults. TDP and fan settings are kept. The damaged file stays in the settings folder.",
+    "Reset", () => void settle(resetSettings()).then(result => {
+      notify("Settings", result.ok ? "Settings were reset." : result.error || "Settings could not be reset.");
+      if (mounted.current) void refresh();
+    }), { destructive: true });
+
   // A plugin that did not start keeps its updater (UI.md §3).
   const updateSection = updates && <UpdateSection controller={updates} version={state?.version || __PLUGIN_VERSION__} home={homeDir} install={INSTALL} />;
   if (!state) return <PageShell rootRef={panelRef}><PanelSection><PanelSectionRow>{status ? <Field focusable label="Backend unavailable" description={status.replace(/^Error:\s*/, "")} /> : <Spinner />}</PanelSectionRow></PanelSection>{status && updateSection}</PageShell>;
-  if (state.settings_error || state.startup_error || state.initializing) return <PageShell rootRef={panelRef}><PanelSection title="Plugin unavailable">{infoRow(state.initializing ? "Starting hardware controls" : "Settings require attention", state.settings_error || state.startup_error || "Waiting for the backend to finish initializing.")}</PanelSection>{!state.initializing && updateSection}</PageShell>;
+  if (state.settings_error || state.startup_error || state.initializing) return <PageShell rootRef={panelRef}><PanelSection title="Plugin unavailable">{infoRow(state.initializing ? "Starting hardware controls" : "Settings require attention", state.settings_error || state.startup_error || "Waiting for the backend to finish initializing.")}{state.settings_error && <PanelSectionRow><ActionButton onClick={confirmReset}>Reset settings</ActionButton></PanelSectionRow>}</PanelSection>{!state.initializing && updateSection}</PageShell>;
   if (!state.supported) return <PageShell rootRef={panelRef}><PanelSection title="Unsupported device">{infoRow(state.device, "AYANEO 3 is required.")}</PanelSection></PageShell>;
 
   const changeScreenFix = (enabled: boolean) => {
