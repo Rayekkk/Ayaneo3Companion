@@ -286,7 +286,11 @@ fn a_game_that_starts_while_the_monitor_works_keeps_its_sound() {
         console.start().await;
         let state = console.after(2).await;
         let text = state["audio_fix_error"].as_str().unwrap();
-        assert!(text.starts_with("audio is playing"), "{text}");
+        assert_eq!(
+            text,
+            "audio is playing; speaker tuning waits until it stops"
+        );
+        assert!(!text.contains("recovery failed"), "{text}");
         let changes = console.changes();
         assert!(
             changes.iter().any(|line| line.contains(OFF_L)),
@@ -302,6 +306,23 @@ fn a_game_that_starts_while_the_monitor_works_keeps_its_sound() {
         assert_eq!(console.kernel(), "\n");
         console.play(false);
         assert_eq!(console.after(10).await["audio_profile"], TUNED);
+    });
+}
+
+/// When sound starts again during the rollback, the speakers must really be protected before the failed reload is
+/// forgiven; a DSP left without its firmware is still reported as a failed recovery.
+#[test]
+fn a_recovery_that_leaves_a_dsp_unloaded_is_still_reported() {
+    run(async {
+        let console = Console::new();
+        console.rule(OFF_L, 1, Does::Plays);
+        console.rule("name=L0 DSP1 Firmware Load on", 1, Does::Fails);
+        console.start().await;
+        let state = console.after(2).await;
+        let text = state["audio_fix_error"].as_str().unwrap();
+        assert!(text.contains("audio recovery failed"), "{text}");
+        assert_eq!(console.dsps(), [(false, 0), (true, 0)]);
+        assert_eq!(console.kernel(), "\n");
     });
 }
 

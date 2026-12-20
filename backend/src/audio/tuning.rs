@@ -159,6 +159,11 @@ async fn switch(
         let Err(back) = back.await else {
             return Err(error);
         };
+        // A game that starts during the load makes it stop before the type changes; the load has already loaded the
+        // stopped DSPs again, so the rollback's reload is refused, but the speakers still have the protecting firmware.
+        if back.name() == "AudioBusy" && protected(op, card).await {
+            return Err(error);
+        }
         let (error, back) = (shown(&error), shown(&back));
         let text = format!("{error}; audio recovery failed: {back}");
         Err(Error::refusal(text))
