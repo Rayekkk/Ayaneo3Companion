@@ -70,9 +70,15 @@ impl Console {
         self.display.start(self.op(Kind::Start)).await.unwrap();
     }
 
+    /// Unload as the core does: the monitor's thread may still be finishing its check when unload returns.
+    async fn stop(&self) {
+        self.display.unload(self.op(Kind::Cleanup)).await.unwrap();
+        self.env.shared.drain(Name::Display).await;
+    }
+
     /// Stop, take the hardware part away and start as the next version does.
     async fn update(&mut self) {
-        self.display.unload(self.op(Kind::Cleanup)).await.unwrap();
+        self.stop().await;
         let op = self.op(Kind::Cleanup);
         self.display.uninstall(op).await.unwrap();
         self.display = Display::new(&self.env);
@@ -525,11 +531,7 @@ fn the_edid_of_every_session_is_corrected_while_the_fix_is_on() {
             assert_eq!(edid(), odd);
             assert_eq!(console.look("edid_game_nits").await, 0);
         }
-        console
-            .display
-            .unload(console.op(Kind::Cleanup))
-            .await
-            .unwrap();
+        console.stop().await;
         console.root.write(EDID, &before);
         pass().await;
         assert_eq!(edid(), before);
