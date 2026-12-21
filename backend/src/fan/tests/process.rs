@@ -444,6 +444,20 @@ fn a_hundred_degrees_is_full_speed_whatever_the_curve_says() {
     client.close().unwrap();
 }
 
+/// The fan's lock held for a moment longer than the backup waits for it is no reason to kill the guardian.
+#[test]
+fn a_slow_transaction_at_a_hundred_degrees_is_not_killed_by_its_backup() {
+    let bench = Bench::new();
+    let client = bench.running_at(&flat(10, 40));
+    bench.heat(60, HARD_MAX_C as i64);
+    bench.mark("hang", "1.0"); // longer than the backup waits for the fan, shorter than its lease
+    reports(&client, 5.0, |state| {
+        state["target"] == 100 && state["override"] == 100 && state["active"] == true
+    });
+    bench.no_fault();
+    client.close().unwrap();
+}
+
 /// The backup's target is no foreign one: the guardian takes it over, and goes on from there.
 #[test]
 fn full_speed_set_by_the_backup_is_taken_over() {
