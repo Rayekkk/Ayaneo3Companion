@@ -202,4 +202,26 @@ mod tests {
         assert_eq!(write(), 1);
         assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
     }
+
+    #[test]
+    fn a_temporary_file_or_link_already_there_is_not_reused() {
+        let root = Scratch::new();
+        let config = root.0.join("config");
+        let folder = config.join("gamescope/scripts");
+        std::fs::create_dir_all(&folder).unwrap();
+        let temporary = format!(".{NAME}.{}.tmp", std::process::id());
+        let in_folder = format!("config/gamescope/scripts/{temporary}");
+        root.write(&in_folder, "stale temporary content");
+        assert_eq!(helper("write", config.to_str().unwrap(), NAME, b"lua"), 1);
+        assert!(!folder.join(NAME).exists());
+        assert_eq!(root.read(&in_folder), "stale temporary content");
+        std::fs::remove_file(folder.join(&temporary)).unwrap();
+        root.write("victim", "keep this content");
+        symlink(root.0.join("victim"), folder.join(&temporary)).unwrap();
+        assert_eq!(helper("write", config.to_str().unwrap(), NAME, b"lua"), 1);
+        assert!(!folder.join(NAME).exists());
+        assert_eq!(root.read("victim"), "keep this content");
+        let info = folder.join(&temporary).symlink_metadata().unwrap();
+        assert!(info.file_type().is_symlink());
+    }
 }

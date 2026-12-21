@@ -232,3 +232,84 @@ fn the_gain_is_written_only_for_a_new_gamepad() {
         "a missing gamepad was asked for the gain"
     );
 }
+
+/// Without a recent power loss the node is looked for again after its retry time, not on every tick; a clock
+/// younger than that time must not underflow the deadline.
+#[test]
+fn a_missing_node_is_looked_for_again_after_its_retry_time() {
+    let console = Console::saved_at(json!({}), Clock::fake_at(Duration::from_millis(100)));
+    std::fs::remove_file(console.path(HIDRAW)).unwrap();
+    assert_eq!(console.tick(), Duration::from_millis(500));
+    assert_eq!(console.state("controller_supported"), false);
+    console.root.write(HIDRAW, "a node");
+    console.env.clock.advance(Duration::from_millis(500));
+    console.tick();
+    assert_eq!(
+        console.state("controller_supported"),
+        false,
+        "the node was looked up again before the two second retry time"
+    );
+    console.env.clock.advance(Duration::from_millis(1500));
+    console.tick();
+    assert_eq!(console.state("controller_supported"), true);
+}
+
+/// While the gamepad of TM mode is still coming, the controller is asked again after a tick and never before; a
+/// clock younger than that tick must not underflow the deadline.
+#[test]
+fn a_controller_still_arriving_is_asked_again_after_a_tick() {
+    let console = Console::saved_at(
+        json!({"controller": {"color": "ff0000"}}),
+        Clock::fake_at(Duration::from_millis(100)),
+    );
+    console.tick();
+    console.sent();
+    console.firmware.lock().mode = 3;
+    console.renew(HIDRAW);
+    assert_eq!(console.tick(), Duration::from_millis(500));
+    assert_eq!(console.state("tm_guard_status"), "Leaving TM mode");
+    assert_eq!(console.sent(), ["check"]);
+    console.tick();
+    assert_eq!(
+        console.sent(),
+        [""; 0],
+        "the controller was asked again before the tick was over"
+    );
+    console.env.clock.advance(Duration::from_millis(500));
+    console.tick();
+    assert_eq!(
+        console.sent(),
+        ["check"],
+        "the controller was not asked again when the tick was over"
+    );
+    assert_eq!(console.state("tm_guard_status"), "Leaving TM mode");
+}
+
+/// Byte 18 = 0 is between two modes: a gamepad left in its TM identity is not reset until the controller settles.
+#[test]
+fn a_stale_pad_is_not_reset_while_the_controller_is_between_modes() {
+    let console = Console::new();
+    console.press_tm();
+    console.firmware.lock().mode = 0;
+    console.tick();
+    assert!(
+        console.firmware.lock().usb_resets.is_empty(),
+        "a reset while the controller is between modes"
+    );
+    assert!(console.env.diag.find("gamepad_reset").is_none());
+}
+
+/// A gamepad that is there is not reset because a stale USB entry still names its TM identity.
+#[test]
+fn a_gamepad_that_is_present_is_not_reset_for_a_stale_usb_entry() {
+    let console = Console::new();
+    console.press_tm();
+    console.firmware.lock().mode = 2;
+    console.root.write(PAD, [0u8; 30]);
+    console.tick();
+    assert!(
+        console.firmware.lock().usb_resets.is_empty(),
+        "a reset although the gamepad is there"
+    );
+    assert!(console.env.diag.find("gamepad_reset").is_none());
+}

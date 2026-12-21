@@ -108,7 +108,11 @@ fn home_owner(_home: &std::path::Path) -> (u32, u32) {
 /// An [`Env`] over `root` with a fake clock and programs that all succeed and say nothing; [`Diag::records`] has what
 /// was logged.
 pub fn env(root: &Scratch) -> Env {
-    let clock = Clock::fake();
+    with_clock(root, Clock::fake())
+}
+
+/// An [`Env`] over `root` with this clock: a fake one that starts at another moment.
+pub fn with_clock(root: &Scratch, clock: Clock) -> Env {
     let home = root.0.join("home/deck");
     std::fs::create_dir_all(&home).unwrap();
     let (uid, gid) = home_owner(&home);

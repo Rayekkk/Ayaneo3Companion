@@ -852,6 +852,29 @@ fn a_fifo_in_place_of_the_scripts_folder_is_refused_without_waiting() {
     assert_eq!(code, Some(1), "a FIFO is not the scripts folder");
 }
 
+/// A FIFO in the place of a file read for the user is refused at once, not opened blocking until somebody writes.
+#[cfg(unix)]
+#[test]
+fn a_fifo_in_place_of_a_definition_is_refused_without_waiting() {
+    use nix::sys::stat::Mode;
+    let root = Scratch::ayaneo3();
+    let path = root.0.join(SCRIPT);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    nix::unistd::mkfifo(&path, Mode::from_bits_truncate(0o600)).unwrap();
+    let owner = nix::unistd::geteuid().as_raw();
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = sender.send(user_file(&path, Some(owner), false).is_none());
+    });
+    let refused = receiver
+        .recv_timeout(Duration::from_secs(5))
+        .unwrap_or(false);
+    assert!(
+        refused,
+        "a FIFO in place of the definition blocked or was accepted"
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn root_is_asked_to_check_files_belong_to_the_user() {

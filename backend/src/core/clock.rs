@@ -26,8 +26,14 @@ impl Clock {
     /// A clock that stands still at 1000 s until [`Clock::advance`] or [`Clock::sleep`].
     #[cfg(test)]
     pub fn fake() -> Self {
+        Self::fake_at(Duration::from_secs(1000))
+    }
+
+    /// A fake clock that stands still at `now`: for what only happens in the first moments after a start.
+    #[cfg(test)]
+    pub fn fake_at(now: Duration) -> Self {
         Self(Some(Arc::new(Mutex::new(Fake {
-            now: Duration::from_secs(1000),
+            now,
             suspended: Some(Duration::ZERO),
         }))))
     }

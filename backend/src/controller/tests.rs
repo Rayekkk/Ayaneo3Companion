@@ -23,7 +23,7 @@ use super::Controller;
 use super::hid::{Devices, Link};
 use super::protocol::{Action, Config, Frame, Look};
 use super::session::Session;
-use crate::core::testing::{Scratch, env, op};
+use crate::core::testing::{Scratch, op, with_clock};
 use crate::core::work::Kind;
 use crate::core::{Clock, Env, Module, Name, Op};
 
@@ -224,6 +224,11 @@ impl Console {
 
     /// With this settings.json.
     pub fn saved(settings: Value) -> Self {
+        Self::saved_at(settings, Clock::fake())
+    }
+
+    /// With this settings.json and a fake clock that starts at `clock`'s time.
+    pub fn saved_at(settings: Value, clock: Clock) -> Self {
         let root = Scratch::ayaneo3();
         root.write("settings/settings.json", settings.to_string());
         root.write(POWER, "1\n");
@@ -238,7 +243,7 @@ impl Console {
         input(&root, 4, ["1c4f", "0002"], "usb-0000:c4:00.3-1/input1");
         input(&root, 7, ["045e", "028e"], "usb-0000:c4:00.3-2/input0");
         usb_pad(&root, ["045e", "028e"]);
-        let env = env(&root);
+        let env = with_clock(&root, clock);
         env.saved.load();
         let mut report = [0; 64];
         (report[32], report[33]) = (0x44, 0x50);
