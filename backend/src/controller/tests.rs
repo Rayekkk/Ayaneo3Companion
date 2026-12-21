@@ -7,7 +7,9 @@ mod buttons;
 mod devices;
 mod lights;
 mod modules;
+mod session;
 mod tm;
+mod watch;
 
 use std::collections::{HashMap, VecDeque};
 use std::io;
