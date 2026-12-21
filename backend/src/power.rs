@@ -658,4 +658,68 @@ mod tests {
             assert_eq!(std::fs::read(io).unwrap()[0x1E], 0xAA);
         });
     }
+
+    #[test]
+    fn a_charge_estimate_up_to_two_days_is_kept() {
+        run(async {
+            let energy = [
+                ("status", "Charging"),
+                ("energy_now", "20000000"),
+                ("energy_full", "40000000"),
+                ("power_now", "20000000"),
+            ];
+            let state = status(&energy, "x 7200\n").await;
+            assert_eq!(
+                (&state["seconds_to_full"], &state["source"]),
+                (&json!(7200), &json!("UPower"))
+            );
+        });
+    }
+
+    #[test]
+    fn a_battery_with_no_full_energy_has_no_percentage() {
+        run(async {
+            for (now, full) in [("0", "0"), ("50", "0")] {
+                let state = status(
+                    &[
+                        ("status", "Discharging"),
+                        ("energy_now", now),
+                        ("energy_full", full),
+                    ],
+                    "",
+                )
+                .await;
+                assert_eq!(state["percent"], Value::Null, "now={now} full={full}");
+            }
+        });
+    }
+
+    #[test]
+    fn a_battery_name_with_an_underscore_still_asks_upower() {
+        run(async {
+            let root = Scratch::ayaneo3();
+            root.write("sys/class/power_supply/BAT_0/type", "Battery\n");
+            root.write("sys/class/power_supply/BAT_0/status", "Charging\n");
+            root.write("sys/class/power_supply/BAT_0/energy_now", "20000000\n");
+            root.write("sys/class/power_supply/BAT_0/energy_full", "40000000\n");
+            root.write("sys/class/power_supply/BAT_0/power_now", "20000000\n");
+            let mut env = env(&root);
+            env.programs = Programs::fake(|_| ended(0, "x 1800\n"));
+            let (op, _) = op(&env, Name::Power, Kind::Work);
+            let state = Power::new(&env)
+                .call(op, "get_battery_status", vec![])
+                .await
+                .unwrap();
+            assert_eq!(
+                (&state["seconds_to_full"], &state["source"]),
+                (&json!(1800), &json!("UPower"))
+            );
+            let ran = env.programs.ran();
+            assert!(
+                ran.iter()
+                    .any(|line| line.contains("/org/freedesktop/UPower/devices/battery_BAT_0")),
+                "{ran:?}"
+            );
+        });
+    }
 }

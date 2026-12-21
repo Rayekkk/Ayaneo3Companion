@@ -389,3 +389,29 @@ fn an_unconfirmed_folder_is_an_error_for_a_journal_only() {
     fault::clear();
     assert_eq!(written.unwrap_err().errno(), Some(fault::EIO));
 }
+
+#[test]
+fn a_missing_object_is_none_and_an_oversized_one_is_corrupt() {
+    let root = Scratch::new();
+    assert!(
+        load_object(&root.0.join("settings/missing.json"))
+            .unwrap()
+            .is_none()
+    );
+    root.write("settings/large.json", vec![b' '; MAX_BYTES + 1]);
+    let error = load_object(&root.0.join("settings/large.json")).unwrap_err();
+    assert_eq!(error.name(), CORRUPT);
+    assert!(error.is_refusal());
+}
+
+#[test]
+fn an_oversized_file_is_damaged_and_the_good_copy_is_used() {
+    let root = Scratch::new();
+    root.write(FILE, vec![b' '; MAX_BYTES + 1]);
+    root.write(GOOD, r#"{"hue": 7}"#);
+    let (store, diag) = open(&root);
+    assert_eq!(store.get("hue").unwrap(), Some(json!(7)));
+    assert!(store.lost().is_none());
+    assert!(diag.find("backup_restored").is_some());
+    assert!(root.read(FILE).contains('7'));
+}

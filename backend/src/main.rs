@@ -199,4 +199,21 @@ mod tests {
         }
         println!("the backend returned {}", super::backend());
     }
+
+    #[test]
+    fn the_backend_has_all_six_modules_in_name_order() {
+        use crate::core::Name;
+        use crate::core::testing::{Scratch, env};
+        let root = Scratch::new();
+        let env = env(&root);
+        let modules = super::modules(&env);
+        assert_eq!(modules.len(), Name::ALL.len());
+        let states: Vec<_> = modules.iter().map(|module| module.state()).collect();
+        assert!(states[0].contains_key("charge_bypass"), "power first");
+        assert!(states[1].contains_key("controller"), "controller second");
+        assert!(states[2].contains_key("audio_profile"), "audio third");
+        assert!(states[3].contains_key("screen_installed"), "display fourth");
+        assert!(states[4].is_empty(), "tdp fifth");
+        assert!(states[5].is_empty(), "fan sixth");
+    }
 }

@@ -437,3 +437,110 @@ fn the_version_comes_with_the_users_home() {
         assert!(answer.get("state").is_none());
     });
 }
+
+#[test]
+fn the_update_calls_answer_closed_after_a_stop_not_not_implemented() {
+    run(async {
+        let fakes = Fakes::new();
+        fakes.core.start().await;
+        fakes.core.unload().await;
+        for rpc in ["check_for_updates", "perform_update"] {
+            let error = own(&fakes, rpc).await.unwrap_err();
+            assert_eq!(error.name(), CLOSED, "{rpc}: {error}");
+            assert_eq!(error.message(), "Plugin is shutting down", "{rpc}");
+        }
+    });
+}
+
+#[test]
+fn a_stop_waits_for_running_calls_a_little_past_the_module_limit_and_says_so() {
+    run(async {
+        let fakes = Fakes::new();
+        fakes.core.start().await;
+        fakes.module(Name::Audio).on("set", |op, _| async move {
+            let op = op.rollback();
+            op.sleep(Duration::from_secs(60)).await?;
+            Ok(Value::Null)
+        });
+        let core = fakes.core.clone();
+        tokio::task::spawn_local(async move {
+            let owner = Owner::Module(Name::Audio);
+            core.call(owner, Runs::InTurn, "set", vec![]).await
+        });
+        tokio::time::sleep(STEP).await;
+        let began = Instant::now();
+        fakes.core.unload().await;
+        let took = began.elapsed();
+        assert!(took >= STOP_LIMIT + Duration::from_millis(100), "{took:?}");
+        let late = fakes.core.env.diag.find("shutdown_calls_timeout").unwrap();
+        assert_eq!(late["level"], "warning");
+    });
+}
+
+#[test]
+fn a_stop_waits_for_a_call_that_ends_just_after_the_module_limit() {
+    run(async {
+        let fakes = Fakes::new();
+        fakes.core.start().await;
+        fakes.module(Name::Audio).on("set", |_, _| async {
+            tokio::time::sleep(Duration::from_millis(4040)).await;
+            Ok(Value::Null)
+        });
+        let core = fakes.core.clone();
+        let call = tokio::task::spawn_local(async move {
+            let owner = Owner::Module(Name::Audio);
+            core.call(owner, Runs::InTurn, "set", vec![]).await
+        });
+        tokio::time::sleep(STEP).await;
+        let began = Instant::now();
+        fakes.core.unload().await;
+        let took = began.elapsed();
+        assert!(took >= STOP_LIMIT + Duration::from_millis(20), "{took:?}");
+        assert!(
+            fakes.core.env.diag.find("shutdown_calls_timeout").is_none(),
+            "the call ended inside the extra 100 ms"
+        );
+        call.await.unwrap().unwrap();
+    });
+}
+
+#[test]
+fn an_uninstall_gets_its_own_time_after_a_slow_unload() {
+    run(async {
+        let fakes = Fakes::new();
+        fakes.core.start().await;
+        fakes.module(Name::Audio).on("set", |_, _| async {
+            tokio::time::sleep(Duration::from_millis(4040)).await;
+            Ok(Value::Null)
+        });
+        fakes
+            .module(Name::Audio)
+            .on("uninstall", |op, _| async move {
+                op.sleep(Duration::from_millis(50)).await?;
+                Ok(Value::Null)
+            });
+        let core = fakes.core.clone();
+        let call = tokio::task::spawn_local(async move {
+            let owner = Owner::Module(Name::Audio);
+            core.call(owner, Runs::InTurn, "set", vec![]).await
+        });
+        tokio::time::sleep(STEP).await;
+        fakes.core.unload().await;
+        call.await.unwrap().unwrap();
+        fakes.did();
+        let began = Instant::now();
+        fakes.core.uninstall().await;
+        let did = fakes.did();
+        assert_eq!(stages(&did, ".uninstall"), 6, "{did:?}");
+        assert!(
+            fakes
+                .core
+                .env
+                .diag
+                .find("module_uninstall_timeout")
+                .is_none(),
+            "{did:?}"
+        );
+        assert!(began.elapsed() >= Duration::from_millis(50));
+    });
+}

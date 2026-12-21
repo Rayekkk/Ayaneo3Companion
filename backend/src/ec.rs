@@ -459,4 +459,41 @@ mod tests {
             assert!(!prepare(&op, Switch::ChargeBypass).await.unwrap());
         });
     }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_write_that_returns_one_byte_without_holding_the_value_is_refused() {
+        let root = registers_console(0xAA, 0xFF, 0x00);
+        std::fs::remove_file(root.0.join(IO)).unwrap();
+        std::os::unix::fs::symlink("/dev/zero", root.0.join(IO)).unwrap();
+        let error = write(&work(&root), Switch::ChargeBypass, true).unwrap_err();
+        assert_eq!(
+            error.message(),
+            "AYANEO EC register 0x1e did not retain the setting"
+        );
+    }
+
+    #[test]
+    fn a_battery_without_its_kernel_attribute_keeps_to_the_registers() {
+        let root = registers_console(0xAA, 0xFF, 0x00);
+        root.write("sys/class/power_supply/BAT0/type", "Battery\n");
+        let op = work(&root);
+        write(&op, Switch::ChargeBypass, true).unwrap();
+        assert_eq!(std::fs::read(root.0.join(IO)).unwrap()[0x1E], 0x55);
+        assert!(read(&op, Switch::ChargeBypass).unwrap());
+
+        let root = registers_console(0xAA, 0xFF, 0x00);
+        let attribute = "sys/class/power_supply/ACAD/charge_behaviour";
+        root.write("sys/class/power_supply/ACAD/type", "Mains\n");
+        root.write(attribute, "[auto] inhibit-charge\n");
+        root.write("sys/class/power_supply/BAT0/type", "Battery\n");
+        let op = work(&root);
+        write(&op, Switch::ChargeBypass, true).unwrap();
+        assert_eq!(std::fs::read(root.0.join(IO)).unwrap()[0x1E], 0x55);
+        assert_eq!(
+            root.read(attribute),
+            "[auto] inhibit-charge\n",
+            "another supply's attribute was not written"
+        );
+    }
 }

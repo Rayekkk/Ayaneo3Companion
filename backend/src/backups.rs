@@ -127,4 +127,41 @@ mod tests {
         assert_eq!(error.message(), "the backup folder is not a plain folder");
         assert_eq!(std::fs::read_dir(&elsewhere).unwrap().count(), 0);
     }
+
+    #[test]
+    fn a_definition_copy_above_the_old_limit_is_still_migrated() {
+        let root = Scratch::new();
+        let content = "x".repeat(20 * 1024);
+        root.write(
+            &format!("{OLD_FOLDER}/display-definition/screen.lua"),
+            &content,
+        );
+        assert_eq!(migrate(&root.root(), &["display-definition"]).unwrap(), 1);
+        assert_eq!(
+            root.read(&format!("{FOLDER}/display-definition/screen.lua")),
+            content
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_copy_never_writes_outside_the_backup_folder_through_a_link() {
+        use std::os::unix::fs::symlink;
+        let root = Scratch::new();
+        root.write("old/source.bin", "new");
+        root.write("elsewhere/victim.bin", "old");
+        let source = root.0.join("old/source.bin");
+        symlink(root.0.join("elsewhere"), root.0.join("linked")).unwrap();
+        let error = copy(&source, &root.0.join("linked/victim.bin")).unwrap_err();
+        assert_eq!(error.name(), dk::fs::UNSAFE_PATH);
+        assert_eq!(root.read("elsewhere/victim.bin"), "old");
+        symlink(
+            root.0.join("elsewhere/victim.bin"),
+            root.0.join("file-link"),
+        )
+        .unwrap();
+        let error = copy(&source, &root.0.join("file-link")).unwrap_err();
+        assert_eq!(error.name(), dk::fs::UNSAFE_PATH);
+        assert_eq!(root.read("elsewhere/victim.bin"), "old");
+    }
 }

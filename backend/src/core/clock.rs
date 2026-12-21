@@ -146,4 +146,32 @@ mod tests {
         assert!(Clock::real().suspended().is_some());
         assert!(Clock::real().now() <= Clock::real().now());
     }
+
+    /// A time namespace whose clocks are as far apart as after a sleep of 1000 s.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_system_reports_the_time_spent_suspended_not_zero() {
+        let slept = |program: &std::path::Path, args: &[&str]| {
+            let mut command = std::process::Command::new("unshare");
+            command.args(["--user", "--map-root-user", "--time", "--boottime", "1000"]);
+            command.arg(program).args(args).output()
+        };
+        if !slept(std::path::Path::new("true"), &[]).is_ok_and(|done| done.status.success()) {
+            eprintln!("skipped: no time namespaces here");
+            return;
+        }
+        let test = "core::clock::tests::the_suspended_clock_alone";
+        let program = std::env::current_exe().unwrap();
+        let done = slept(&program, &["--exact", test, "--ignored"]).unwrap();
+        let text = String::from_utf8_lossy(&done.stdout);
+        assert!(done.status.success() && text.contains("1 passed"), "{text}");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "started by the test above"]
+    fn the_suspended_clock_alone() {
+        let slept = Clock::real().suspended().unwrap();
+        assert!(slept >= Duration::from_secs(900), "{slept:?}");
+    }
 }

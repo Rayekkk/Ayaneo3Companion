@@ -556,4 +556,46 @@ mod tests {
             assert!(records[1].get("operation_id").is_none());
         });
     }
+
+    #[test]
+    fn a_monitor_of_a_start_or_a_cleanup_is_plain_work() {
+        use std::cell::Cell;
+        use std::rc::Rc;
+        run(async {
+            let env = env(&Scratch::new());
+            let (start, stop) = op(&env, Name::Tdp, Kind::Start);
+            stop.request();
+            let asked = Rc::new(Cell::new(None));
+            let seen = asked.clone();
+            let monitor = start.monitor(move |op| async move {
+                seen.set(Some(op.firmware().is_ok()));
+                Ok(())
+            });
+            tokio::task::yield_now().await;
+            assert_eq!(
+                asked.get(),
+                Some(true),
+                "a monitor started from a stopped start is not a start"
+            );
+            assert!(monitor.ended());
+            monitor.stop().await;
+
+            let (cleanup, stop) = op(&env, Name::Tdp, Kind::Cleanup);
+            stop.request();
+            let finished = Rc::new(Cell::new(false));
+            let done = finished.clone();
+            let monitor = cleanup.monitor(move |op| async move {
+                op.sleep(Duration::from_secs(3600)).await?;
+                done.set(true);
+                Ok(())
+            });
+            tokio::task::yield_now().await;
+            assert!(
+                monitor.ended(),
+                "a monitor does not keep the uninterrupted sleep of a cleanup"
+            );
+            assert!(!finished.get());
+            monitor.stop().await;
+        });
+    }
 }
