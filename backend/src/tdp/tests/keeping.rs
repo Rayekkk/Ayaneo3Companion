@@ -511,3 +511,121 @@ fn a_pending_baseline_waits_out_the_boot_it_names() {
         assert_eq!(bench.file()["baseline"], baseline);
     });
 }
+
+#[test]
+fn a_new_target_after_a_settled_drift_is_written_again() {
+    run(async {
+        let bench = Bench::new().saved(performance()).ready().await;
+        let machine = bench.machine.clone();
+        let stuck = 40.0;
+        bench.state().smu[1] = stuck;
+        bench.state().hook = Some(Box::new(move |what| {
+            if what.ends_with("--info") {
+                machine.state().smu[1] = stuck;
+            }
+        }));
+        for _ in 0..8 {
+            bench.pass_after(5).await;
+        }
+        assert_eq!(bench.limits(), ["30/43/45"; 3]);
+        bench.wrote();
+        bench.pass_after(5).await;
+        assert_eq!(bench.limits(), [""; 0], "given up for the same target");
+        bench
+            .call("apply_tdp", new("", [30, 38, 45], "custom"))
+            .await;
+        assert_eq!(bench.limits(), ["30/38/45"]);
+        bench.pass_after(5).await;
+        assert_eq!(bench.limits(), ["30/38/45"], "a new target is tried again");
+    });
+}
+
+#[test]
+fn partly_saved_1_2_settings_are_taken_over() {
+    run(async {
+        // only the global limits and their preset
+        let old = json!({
+            "tdp": {"spl": 30, "sppt": 32, "fppt": 35},
+            "tdp_preset": "Performance",
+        });
+        let bench = Bench::new();
+        bench.root.write("settings/settings.json", old.to_string());
+        bench.env.saved.load();
+        bench.start().await.unwrap();
+        bench.unload().await;
+        let file = bench.file();
+        assert_eq!(mw(&file["settings"], ""), [30, 43, 45]);
+        assert_eq!(file["settings"]["active_preset"], "performance");
+        let rest: Value = serde_json::from_str(&bench.root.read("settings/settings.json")).unwrap();
+        assert_eq!(rest, json!({}), "the old keys are taken away");
+    });
+    run(async {
+        // only the CPU Boost choice
+        let old = json!({"cpu_boost": false});
+        let bench = Bench::new();
+        bench.root.write("settings/settings.json", old.to_string());
+        bench.env.saved.load();
+        bench.start().await.unwrap();
+        bench.unload().await;
+        let file = bench.file();
+        assert_eq!(file["settings"]["cpu_boost_enabled"], false);
+        assert_eq!(mw(&file["settings"], ""), [15, 25, 30]);
+        let rest: Value = serde_json::from_str(&bench.root.read("settings/settings.json")).unwrap();
+        assert_eq!(rest, json!({}), "the old keys are taken away");
+    });
+    run(async {
+        // only the game profiles
+        let old = json!({
+            "game_profiles": {"100": {"spl": 8, "sppt": 10, "fppt": 12, "preset": "Low power"}},
+        });
+        let bench = Bench::new();
+        bench.root.write("settings/settings.json", old.to_string());
+        bench.env.saved.load();
+        bench.start().await.unwrap();
+        bench.unload().await;
+        let file = bench.file();
+        let profile = &file["game_profiles"]["100"];
+        assert_eq!(mw(profile, ""), [10, 15, 20]);
+        assert_eq!(profile["preset"], "silent");
+        let rest: Value = serde_json::from_str(&bench.root.read("settings/settings.json")).unwrap();
+        assert_eq!(rest, json!({}), "the old keys are taken away");
+    });
+}
+
+/// Without a readable boot id on either side the baseline stays pending: never take what may be our own values.
+#[test]
+fn a_pending_baseline_with_an_unreadable_or_empty_boot_id_is_left_pending() {
+    let baseline = json!({"pending": true, "after_boot": "boot-1"});
+    run(async {
+        let pending = baseline.clone();
+        let bench = Bench::new()
+            .saved(json!({"settings": global(), "game_profiles": {}, "baseline": baseline}))
+            .ready()
+            .await;
+        std::fs::remove_file(bench.root.0.join("proc/sys/kernel/random/boot_id")).unwrap();
+        bench.hardware("0", "77");
+        bench.wrote();
+        let answer = bench
+            .call("set_epp", json!(["power", "", false, null, false]))
+            .await;
+        assert_eq!(bench.cpu(), "0 power");
+        assert_eq!(answer["profile"]["epp"], "power");
+        assert_eq!(bench.file()["baseline"], pending);
+        bench.unload().await;
+    });
+    run(async {
+        let empty = json!({"pending": true, "after_boot": ""});
+        let saved = json!({"settings": global(), "game_profiles": {}, "baseline": empty});
+        let bench = Bench::new().saved(saved).ready().await;
+        assert_eq!(bench.file()["baseline"], empty);
+        bench.hardware("0", "77");
+        bench.wrote();
+        let answer = bench
+            .call("set_epp", json!(["power", "", false, null, false]))
+            .await;
+        assert_eq!(bench.cpu(), "0 power");
+        assert_eq!(answer["profile"]["epp"], "power");
+        assert_eq!(bench.file()["baseline"], empty);
+        bench.unload().await;
+    });
+}

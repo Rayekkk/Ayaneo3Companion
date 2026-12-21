@@ -604,6 +604,78 @@ fn no_more_than_512_profiles_are_made_and_none_is_lost() {
     });
 }
 
+/// The limit of 512 profiles counts the active and the inactive ones together.
+#[test]
+fn the_profile_limit_counts_active_and_inactive_profiles_together() {
+    for (on, off, allowed) in [
+        (500, 12, false),
+        (512, 0, false),
+        (100, 6, true),
+        (1, 2, true),
+    ] {
+        run(async {
+            let one = game(json!(true), json!("204"));
+            let file = json!({
+                "settings": global(),
+                "game_profiles": Value::Object(
+                    (1..=on).map(|n| (format!("a{n}"), one.clone())).collect()
+                ),
+                "inactive_game_profiles": Value::Object(
+                    (1..=off).map(|n| (format!("i{n}"), one.clone())).collect()
+                ),
+            });
+            let bench = Bench::new().saved(file).ready().await;
+            bench.play("7");
+            match bench.answer("apply_tdp", new("7", [9, 9, 9], "")).await {
+                Ok(answer) => {
+                    assert!(allowed, "{on}+{off} is at the limit: {answer}");
+                    assert_eq!(answer["ok"], true);
+                    let profiles = bench.file()["game_profiles"].as_object().unwrap().len();
+                    assert_eq!(profiles, on + 1);
+                }
+                Err(error) => {
+                    assert!(!allowed, "{on}+{off} is under the limit: {error}");
+                    assert_eq!(
+                        error.message(),
+                        "TDP operation failed: maximum number of game profiles reached"
+                    );
+                }
+            }
+        });
+    }
+}
+
+/// Another game's profile is not the running one, and a disabled plugin applies nothing.
+#[test]
+fn editing_another_profile_or_a_disabled_plugin_writes_nothing() {
+    run(async {
+        let bench = playing(
+            json!({
+                "7": game(json!(true), json!("204")),
+                "8": game(json!(false), json!("26")),
+            }),
+            true,
+        )
+        .await;
+        bench.wrote();
+        bench
+            .call("set_game_profile_active", json!(["8", false]))
+            .await;
+        assert_eq!(
+            bench.wrote(),
+            [""; 0],
+            "another game's profile is not the running one"
+        );
+    });
+    run(async {
+        let bench = playing(json!({"7": game(json!(true), json!("204"))}), true).await;
+        bench.call("set_plugin_enabled", json!([false])).await;
+        bench.wrote();
+        bench.call("delete_game_profile", json!(["7"])).await;
+        assert_eq!(bench.wrote(), [""; 0], "a disabled plugin applies nothing");
+    });
+}
+
 #[test]
 fn a_read_changes_no_old_profile() {
     run(async {

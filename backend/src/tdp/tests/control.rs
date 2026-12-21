@@ -213,3 +213,163 @@ fn a_failed_game_edit_gives_back_the_cpu_control_the_game_did_not_manage() {
         bench.disk_full(false);
     });
 }
+
+/// A CPU restore that fails for another reason than a stop is told in the answer and fails nothing else.
+#[test]
+fn a_cpu_restore_error_that_is_no_stop_is_told_and_the_limits_stay_applied() {
+    run(async {
+        let mut settings = global();
+        settings["active_preset"] = json!("balanced");
+        settings["active_spl"] = json!(25_000);
+        settings["active_sppt"] = json!(28_000);
+        settings["active_fppt"] = json!(35_000);
+        let baseline = json!({"pending": true, "after_boot": "boot-1"});
+        let bench = Bench::new()
+            .saved(json!({"settings": settings, "game_profiles": {}, "baseline": baseline}))
+            .ready()
+            .await;
+        let root = bench.root.0.clone();
+        let fired = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        bench.state().hook = Some(Box::new(move |what| {
+            if what.contains("--stapm-limit=")
+                && !fired.swap(true, std::sync::atomic::Ordering::SeqCst)
+            {
+                // the CPU write finds the boot moved and the disk full
+                std::fs::write(root.join("proc/sys/kernel/random/boot_id"), "boot-2").unwrap();
+                std::fs::rename(root.join(FILE), root.join("away")).unwrap();
+                std::fs::create_dir(root.join(FILE)).unwrap();
+            }
+        }));
+        let answer = bench.call("reapply", json!([])).await;
+        assert_eq!(answer["ok"], true, "{answer}");
+        let errors = answer["cpu_power_errors"].as_array().unwrap();
+        assert_eq!(errors.len(), 1, "{answer}");
+        assert!(
+            errors[0]
+                .as_str()
+                .unwrap()
+                .starts_with("CPU power restore failed: "),
+            "{answer}"
+        );
+        assert_eq!(bench.limits(), ["25/28/35"]);
+        assert_eq!(bench.state().smu, [25.0, 28.0, 35.0]);
+        bench.event("cpu_power_restore_failed");
+    });
+}
+
+/// A stop that arrives with the CPU restore still ends the change: nothing is saved and no CPU fault is logged.
+#[test]
+fn a_stop_during_the_cpu_restore_ends_the_change_without_saving() {
+    run(async {
+        let bench = Bench::new().with(json!({})).ready().await;
+        let before = bench.file();
+        let stop = bench.stop.clone();
+        let mut armed = true;
+        bench.state().hook = Some(Box::new(move |what| {
+            if armed && what.contains("--stapm-limit=") {
+                armed = false;
+                stop.request();
+            }
+        }));
+        let error = bench
+            .answer("apply_tdp", new("", [20, 25, 30], ""))
+            .await
+            .unwrap_err();
+        assert_eq!(error.name(), crate::core::work::STOPPED);
+        assert!(
+            bench.env.diag.find("cpu_power_restore_failed").is_none(),
+            "a stop is no failed CPU restore"
+        );
+        assert_eq!(bench.file(), before, "nothing was saved after the stop");
+        assert_eq!(
+            bench.state().smu,
+            [25.0, 28.0, 35.0],
+            "the old target is back"
+        );
+    });
+}
+
+/// A game's preset reaches the fan only once its target reached the hardware.
+#[test]
+fn a_game_whose_target_failed_is_not_taken_as_running() {
+    run(async {
+        let profile = limits(
+            "",
+            [30, 43, 45],
+            json!({"preset": "performance", "cpu_boost_enabled": true, "epp": "204"}),
+        );
+        let mut settings = global();
+        settings["active_preset"] = json!("balanced");
+        let bench = Bench::new()
+            .saved(json!({"settings": settings, "game_profiles": {"7": profile}}))
+            .ready()
+            .await;
+        assert_eq!(bench.preset().as_deref(), Some("balanced"));
+        bench.play("7");
+        bench.state().code = Some(1);
+        bench.call("set_active_app", json!(["7"])).await;
+        assert_eq!(
+            bench.tdp.control.inner().game,
+            "",
+            "the game never became the running one"
+        );
+        assert_eq!(
+            bench.preset().as_deref(),
+            Some("balanced"),
+            "the fan still hears what runs"
+        );
+        assert_eq!(
+            bench.limits(),
+            ["30/43/45"],
+            "the write was tried and refused"
+        );
+        assert_eq!(bench.state().smu, [25.0, 28.0, 35.0]);
+
+        // the same game again tries its CPU choices again, and later its limits
+        bench.state().code = Some(0);
+        bench.hardware("0", "77");
+        bench.wrote();
+        bench.call("set_active_app", json!(["7"])).await;
+        assert_eq!(
+            bench.cpu(),
+            "1 204",
+            "the repeated report applies its CPU choices again"
+        );
+        let wrote = bench.wrote();
+        assert!(wrote.iter().any(|write| write == "boost=1"), "{wrote:?}");
+        assert!(wrote.iter().any(|write| write == "epp0=204"), "{wrote:?}");
+        assert_eq!(bench.tdp.control.inner().game, "");
+        bench.pass_after(5).await;
+        assert_eq!(bench.limits(), ["30/43/45"]);
+        assert_eq!(bench.tdp.control.inner().game, "7");
+    });
+}
+
+/// A disabled plugin remembers the game at once, so a repeated report writes no CPU controls.
+#[test]
+fn a_disabled_plugin_follows_the_game_without_writing_on_a_repeat() {
+    run(async {
+        let bench = Bench::new()
+            .with(json!({"7": game(json!(true), json!("204"))}))
+            .ready()
+            .await;
+        bench.call("set_plugin_enabled", json!([false])).await;
+        bench.play("7");
+        bench.wrote();
+        bench.call("set_active_app", json!(["7"])).await;
+        assert_eq!(
+            bench.limits(),
+            [""; 0],
+            "a disabled plugin writes no limits"
+        );
+        assert_eq!(bench.tdp.control.inner().game, "7");
+        bench.wrote();
+        bench.call("set_active_app", json!(["7"])).await;
+        assert_eq!(
+            bench.wrote(),
+            [""; 0],
+            "the heartbeat of the same game writes nothing"
+        );
+        assert_eq!(bench.tdp.control.inner().game, "7");
+    });
+}
