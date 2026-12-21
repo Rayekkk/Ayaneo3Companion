@@ -144,6 +144,49 @@ proptest! {
     }
 }
 
+#[test]
+fn the_draw_accepts_a_sample_ten_seconds_old_and_no_older() {
+    let at = Duration::from_secs(5);
+    let mut rapl = Rapl::default();
+    assert!(rapl.sample(1_000_000, None, at).is_none());
+    let watts = rapl
+        .sample(11_000_000, None, at + Duration::from_secs(10))
+        .unwrap();
+    assert!((watts - 1.0).abs() < 1e-12, "{watts}");
+    let mut rapl = Rapl::default();
+    assert!(rapl.sample(1_000_000, None, at).is_none());
+    assert_eq!(
+        rapl.sample(11_000_000, None, at + Duration::from_secs(11)),
+        None
+    );
+}
+
+#[test]
+fn the_draw_needs_time_to_have_passed() {
+    let at = Duration::from_secs(5);
+    let mut rapl = Rapl::default();
+    assert!(rapl.sample(1_000_000, None, at).is_none());
+    assert_eq!(rapl.sample(11_000_000, None, at), None);
+}
+
+#[test]
+fn a_zone_that_is_no_package_counter_is_left_alone() {
+    let root = Scratch::new();
+    root.write("sys/class/powercap/psys/name", "package-0\n");
+    root.write("sys/class/powercap/psys/energy_uj", "1234\n");
+    assert_eq!(energy(&root.root()), None);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_psys_zone_is_not_the_package_counter() {
+    let root = Scratch::new();
+    let zone = "sys/class/powercap/intel-rapl:1";
+    root.write(&format!("{zone}/name"), "psys\n");
+    root.write(&format!("{zone}/energy_uj"), "1234\n");
+    assert_eq!(energy(&root.root()), None);
+}
+
 proptest! {
     #![proptest_config(cases(32))]
 

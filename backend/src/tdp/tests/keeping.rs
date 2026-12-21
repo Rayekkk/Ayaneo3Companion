@@ -458,3 +458,56 @@ fn a_target_whose_active_save_failed_is_saved_by_a_later_pass() {
         assert_eq!(mw(&bench.file()["settings"], "active_"), [15, 18, 25]);
     });
 }
+
+#[test]
+fn settings_without_profiles_are_no_fresh_install_for_1_2() {
+    let old = json!({
+        "tdp": {"spl": 30, "sppt": 32, "fppt": 35},
+        "tdp_preset": "Performance",
+        "cpu_boost": false,
+    });
+    run(async {
+        let bench = Bench::new().saved(json!({"settings": global()}));
+        bench.root.write("settings/settings.json", old.to_string());
+        bench.env.saved.load();
+        bench.start().await.unwrap();
+        bench.unload().await;
+        let file = bench.file();
+        assert_eq!(mw(&file["settings"], ""), [25, 28, 35]);
+        assert_eq!(file["settings"]["epp"], "77");
+        assert!(file["game_profiles"].is_null(), "{file}");
+        assert_eq!(
+            file["baseline"],
+            json!({"pending": true, "after_boot": "boot-1"})
+        );
+        let rest: Value = serde_json::from_str(&bench.root.read("settings/settings.json")).unwrap();
+        assert_eq!(rest, old, "1.2 keys are left where they were");
+    });
+    run(async {
+        let bench = Bench::new().saved(json!({"settings": global()}));
+        bench.env.saved.load();
+        bench.start().await.unwrap();
+        bench.unload().await;
+        assert_eq!(
+            bench.file()["baseline"],
+            json!({"pending": true, "after_boot": "boot-1"})
+        );
+    });
+}
+
+#[test]
+fn a_pending_baseline_waits_out_the_boot_it_names() {
+    run(async {
+        let baseline = json!({"pending": true, "after_boot": "boot-1"});
+        let saved = json!({"settings": global(), "game_profiles": {}, "baseline": baseline});
+        let bench = Bench::new().saved(saved).ready().await;
+        assert_eq!(bench.file()["baseline"], baseline);
+        bench.hardware("0", "77");
+        bench.wrote();
+        bench
+            .call("set_epp", json!(["power", "", false, null, false]))
+            .await;
+        assert_eq!(bench.cpu(), "0 power");
+        assert_eq!(bench.file()["baseline"], baseline);
+    });
+}

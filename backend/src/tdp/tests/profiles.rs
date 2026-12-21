@@ -656,3 +656,59 @@ fn a_wake_a_start_and_the_looks_bring_the_games_cpu_back() {
         bench.unload().await;
     });
 }
+
+#[test]
+fn a_global_cpu_change_waits_while_a_games_profile_runs() {
+    run(async {
+        let bench = playing(json!({"7": game(json!(true), json!("204"))}), true).await;
+        bench.wrote();
+        let answer = bench
+            .call("set_epp", json!(["power", "", false, null, false]))
+            .await;
+        assert_eq!(bench.cpu(), "1 204");
+        assert_eq!(answer["profile"]["active"], false);
+        assert_eq!(bench.wrote(), [""; 0]);
+        assert_eq!(bench.file()["settings"]["epp"], "power");
+        let status = bench
+            .call("get_cpu_power_controls", json!(["", false]))
+            .await;
+        assert_eq!(status["profile"]["active"], false);
+        assert_eq!(bench.cpu(), "1 204");
+    });
+}
+
+#[test]
+fn a_charger_half_that_stays_off_has_no_frozen_cpu_choices() {
+    run(async {
+        let bench = playing(json!({"7": game(json!(false), json!("77"))}), true).await;
+        bench
+            .call("set_game_ac_profile", ac("7", [25, 28, 35], false))
+            .await;
+        let profile = bench.profile("7");
+        assert!(profile.get("ac_epp").is_none(), "{profile}");
+        assert!(profile.get("ac_cpu_boost_enabled").is_none(), "{profile}");
+        bench.call("set_epp", of("7", "204", false)).await;
+        bench
+            .call("set_game_ac_profile", ac("7", [25, 28, 35], true))
+            .await;
+        assert_eq!(bench.profile("7")["ac_epp"], "204");
+    });
+}
+
+#[test]
+fn cpu_reads_still_answer_when_saved_settings_are_damaged() {
+    run(async {
+        let bench = Bench::new();
+        bench.root.write(FILE, "{\"settings\": ");
+        let answer = bench
+            .answer("get_cpu_power_controls", json!(["7", false]))
+            .await
+            .unwrap();
+        assert_eq!(answer["ok"], false);
+        assert_eq!(answer["error"], "CPU power controls unavailable");
+        assert_eq!(answer["profile"]["app_id"], "7");
+        assert_eq!(answer["profile"]["active"], false);
+        assert_eq!(answer["cpu_boost"]["available"], false);
+        assert_eq!(answer["epp"]["available"], false);
+    });
+}

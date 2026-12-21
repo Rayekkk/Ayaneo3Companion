@@ -480,3 +480,60 @@ fn no_write_reaches_another_console() {
         assert_eq!(bench.wrote(), [""; 0]);
     });
 }
+
+#[test]
+fn saved_limits_written_as_text_or_bools_are_read_like_1_5_0() {
+    let read = |values: Value| {
+        let state = limits::settings(values.as_object().unwrap().clone());
+        limits::base(&state)
+    };
+    assert_eq!(
+        read(json!({"spl": "20000", "sppt": "25000", "fppt": "30000"})),
+        [20_000, 25_000, 30_000]
+    );
+    assert_eq!(
+        read(json!({"spl": true, "sppt": true, "fppt": true})),
+        [5_000; 3]
+    );
+    assert_eq!(
+        read(json!({"spl": false, "sppt": false, "fppt": false})),
+        [5_000; 3]
+    );
+}
+
+#[test]
+fn only_a_plain_byte_is_an_epp_number() {
+    assert_eq!(limits::epp_number("0"), Some(0));
+    assert_eq!(limits::epp_number("255"), Some(255));
+    assert!(limits::epp_valid("0"));
+    for wrong in ["00", "01", "000", "0255"] {
+        assert_eq!(limits::epp_number(wrong), None, "{wrong}");
+        assert!(!limits::epp_valid(wrong), "{wrong}");
+    }
+    run(async {
+        let bench = Bench::new().with(json!({})).ready().await;
+        bench
+            .call("set_epp", json!(["0", "", false, null, false]))
+            .await;
+        assert_eq!(bench.cpu(), "0 0");
+        let error = bench
+            .refusal("set_epp", json!(["01", "", false, null, false]))
+            .await;
+        assert_eq!(error, "invalid or unsupported EPP value");
+        assert_eq!(bench.cpu(), "0 0");
+    });
+}
+
+#[test]
+fn a_preset_name_with_other_values_is_a_custom_target() {
+    assert!(limits::is_custom([20_000, 21_000, 22_000], "silent"));
+    assert!(!limits::is_custom([10_000, 15_000, 20_000], "silent"));
+    assert!(!limits::is_custom([15_000, 25_000, 30_000], "balanced"));
+    let state = json!({"advanced_tdp_control": false});
+    let target = limits::target(
+        state.as_object().unwrap(),
+        [20_000, 21_000, 22_000],
+        "silent",
+    );
+    assert_eq!(target, [20_000, 30_000, 35_000]);
+}

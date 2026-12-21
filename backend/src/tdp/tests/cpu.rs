@@ -456,3 +456,223 @@ fn an_offline_policy_is_left_out() {
     let none = Epp::read(&bench.root.root(), &Offline("policy"));
     assert_eq!(none.error, "EPP state unavailable: no online CPU policies");
 }
+
+/// The real files, with the kernel failing a chosen read or write.
+struct Faulty<R, W> {
+    read: R,
+    write: W,
+}
+
+impl<R, W> Io for Faulty<R, W>
+where
+    R: Fn(&Path) -> io::Result<String> + Send + Sync,
+    W: Fn(&Path, &str) -> io::Result<()> + Send + Sync,
+{
+    fn read(&self, path: &Path) -> io::Result<String> {
+        (self.read)(path)
+    }
+
+    fn write(&self, path: &Path, value: &str) -> io::Result<()> {
+        (self.write)(path, value)
+    }
+
+    fn archive<'a>(
+        &'a self,
+        _: &'a Path,
+        _: Cancel,
+    ) -> Pin<Box<dyn Future<Output = Result<File, Error>> + 'a>> {
+        unreachable!()
+    }
+}
+
+#[test]
+fn a_policy_that_goes_offline_at_the_final_readback_keeps_the_write() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    run(async {
+        let bench = Bench::new();
+        let reads = AtomicUsize::new(0);
+        let faulty = Faulty {
+            read: |path: &Path| {
+                let name = path.to_string_lossy();
+                if name.contains("policy1")
+                    && name.ends_with("energy_performance_preference")
+                    && reads.fetch_add(1, Ordering::SeqCst) == 2
+                {
+                    return Err(io::Error::from_raw_os_error(19));
+                }
+                RealIo.read(path)
+            },
+            write: |path: &Path, value: &str| RealIo.write(path, value),
+        };
+        Epp::write(&bench.op, &faulty, "power").unwrap();
+        assert_eq!(bench.cpu(), "0 power");
+        assert_eq!(reads.load(Ordering::SeqCst), 3);
+    });
+}
+
+#[test]
+fn a_final_readback_error_is_no_success_and_brings_the_policies_back() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    run(async {
+        let bench = Bench::new();
+        let reads = AtomicUsize::new(0);
+        let faulty = Faulty {
+            read: |path: &Path| {
+                let name = path.to_string_lossy();
+                if name.contains("policy1")
+                    && name.ends_with("energy_performance_preference")
+                    && reads.fetch_add(1, Ordering::SeqCst) == 2
+                {
+                    return Err(io::Error::from_raw_os_error(5));
+                }
+                RealIo.read(path)
+            },
+            write: |path: &Path, value: &str| RealIo.write(path, value),
+        };
+        let not = Epp::write(&bench.op, &faulty, "power").unwrap_err();
+        assert_eq!(
+            not.error,
+            format!("EPP write failed: {BROKEN}; previous state restored")
+        );
+        assert!(not.restored);
+        assert_eq!(bench.cpu(), "0 77");
+    });
+}
+
+#[test]
+fn a_policy_that_disappears_before_its_write_is_left_out() {
+    run(async {
+        let bench = Bench::new();
+        let faulty = Faulty {
+            read: |path: &Path| RealIo.read(path),
+            write: |path: &Path, value: &str| {
+                let name = path.to_string_lossy();
+                if name.contains("policy1") && name.ends_with("energy_performance_preference") {
+                    let _ = std::fs::remove_file(path);
+                    return Err(io::Error::from_raw_os_error(2));
+                }
+                RealIo.write(path, value)
+            },
+        };
+        Epp::write(&bench.op, &faulty, "power").unwrap();
+        let policy0 = format!("{POLICY}0/energy_performance_preference");
+        assert_eq!(bench.root.read(&policy0), "power");
+        assert!(
+            !bench
+                .root
+                .0
+                .join(format!("{POLICY}1/energy_performance_preference"))
+                .exists()
+        );
+    });
+}
+
+#[test]
+fn a_busy_write_to_a_readable_policy_is_refused_and_reverted() {
+    run(async {
+        let bench = Bench::new();
+        let faulty = Faulty {
+            read: |path: &Path| RealIo.read(path),
+            write: |path: &Path, value: &str| {
+                let name = path.to_string_lossy();
+                if name.contains("policy1") && name.ends_with("energy_performance_preference") {
+                    return Err(io::Error::from_raw_os_error(16));
+                }
+                RealIo.write(path, value)
+            },
+        };
+        let not = Epp::write(&bench.op, &faulty, "power").unwrap_err();
+        assert!(not.error.starts_with("EPP write failed: "), "{}", not.error);
+        assert!(not.restored, "{}", not.error);
+        assert_eq!(bench.cpu(), "0 77");
+    });
+}
+
+#[test]
+fn a_readback_that_is_no_epp_at_all_is_no_mismatch_to_revert() {
+    run(async {
+        let bench = Bench::new();
+        bench.hardware("0", "performance");
+        let faulty = Faulty {
+            read: |path: &Path| RealIo.read(path),
+            write: |path: &Path, value: &str| {
+                let name = path.to_string_lossy();
+                if name.contains("policy0") && name.ends_with("energy_performance_preference") {
+                    return RealIo.write(path, "BAD!");
+                }
+                RealIo.write(path, value)
+            },
+        };
+        let not = Epp::write(&bench.op, &faulty, "power").unwrap_err();
+        assert!(not.error.contains("invalid EPP readback"), "{}", not.error);
+        assert!(not.error.contains("rollback incomplete"), "{}", not.error);
+        assert!(!not.restored, "{}", not.error);
+    });
+}
+
+#[test]
+fn the_offered_epp_words_are_names_and_custom_only() {
+    let bench = Bench::new();
+    for token in ["BAD!", "77"] {
+        for policy in 0..2 {
+            let path = format!("{POLICY}{policy}/energy_performance_available_preferences");
+            bench.root.write(&path, format!("{NAMES} custom {token}"));
+        }
+        let epp = Epp::read(&bench.root.root(), &RealIo);
+        assert!(!epp.available, "{token}: {}", epp.error);
+        assert!(
+            epp.error.contains("invalid EPP preference"),
+            "{token}: {}",
+            epp.error
+        );
+    }
+}
+
+#[test]
+fn a_kernel_without_epp_files_is_unsupported_not_broken() {
+    let bench = Bench::new();
+    for policy in 0..2 {
+        let path = format!("{POLICY}{policy}/energy_performance_preference");
+        std::fs::remove_file(bench.root.0.join(path)).unwrap();
+    }
+    let epp = Epp::read(&bench.root.root(), &RealIo);
+    assert!(!epp.available);
+    assert_eq!(epp.error, "");
+    let not = Epp::write(&bench.op, &RealIo, "power").unwrap_err();
+    assert_eq!(not.error, "EPP is unsupported");
+}
+
+#[test]
+fn a_rollback_the_kernel_ignores_is_not_reported_restored() {
+    run(async {
+        let bench = saved(json!(false), json!("performance"));
+        bench.hardware("0", "performance");
+        bench.state().ignored = vec!["epp0=performance"];
+        bench.state().refused = vec!["epp1=balance_power"];
+        let error = bench.refusal("set_epp", change("balance_power")).await;
+        assert!(error.contains("rollback incomplete"), "{error}");
+        assert!(
+            error.contains("policy0/energy_performance_preference rollback readback mismatch"),
+            "{error}"
+        );
+        assert_eq!(bench.cpu(), "0 balance_power/performance");
+        assert_eq!(
+            bench.epp(),
+            json!("balance_power"),
+            "the choice stays while something is left behind"
+        );
+    });
+}
+
+#[test]
+fn a_default_that_becomes_a_word_the_kernel_does_not_take_is_refused() {
+    run(async {
+        let bench = saved(json!(false), json!("performance"));
+        bench.hardware("0", "performance");
+        bench.kernel_takes(NAMES);
+        bench.state().default = "128";
+        let error = bench.refusal("set_epp", change("default")).await;
+        assert!(error.contains("invalid default EPP readback"), "{error}");
+        assert_eq!(bench.cpu(), "0 128/performance");
+    });
+}
