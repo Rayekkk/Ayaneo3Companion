@@ -71,6 +71,39 @@ fn a_stop_before_the_button_table_is_due_is_not_a_failure() {
 }
 
 #[test]
+fn a_stop_while_looking_for_the_button_table_is_not_a_failure() {
+    let console = Console::saved(json!({"controller": {"ff_gain": 60}}));
+    console.controller.desk.state().button_fix = true;
+    console.firmware.lock().mode = 0;
+    let (op, stop) = op(&console.env, Name::Controller, Kind::Work);
+    let mut session = Session::enter(&op, &console.controller.desk, "monitoring").unwrap();
+    session.memory.buttons_pending = true;
+    let mut checks = 0;
+    console.firmware.lock().during = Some(Box::new(move |frame| {
+        if frame[4] == 0x08 {
+            checks += 1;
+            if checks == 2 {
+                stop.request();
+            }
+        }
+    }));
+    let error = session.tick(false).unwrap_err();
+    assert_eq!(error.name(), STOPPED);
+    assert!(!session.memory.force);
+    assert_eq!(console.gain(), None, "the gain was written after the stop");
+    let records = console.env.diag.records();
+    assert!(
+        records.iter().all(|record| ![
+            "button_table_not_restored",
+            "controller_check",
+            "gain_restored"
+        ]
+        .contains(&record["event"].as_str().unwrap_or_default())),
+        "{records:?}"
+    );
+}
+
+#[test]
 fn a_stopped_start_stops_the_module_read_without_a_failure() {
     let console = Console::new();
     let (op, stop) = op(&console.env, Name::Controller, Kind::Start);

@@ -568,6 +568,30 @@ mod tests {
     }
 
     #[test]
+    fn a_zero_energy_power_reading_falls_back_to_the_charge_estimate() {
+        run(async {
+            let state = status(
+                &[
+                    ("status", "Charging"),
+                    ("energy_now", "20000000"),
+                    ("energy_full", "40000000"),
+                    ("power_now", "0"),
+                    ("charge_now", "1000000"),
+                    ("charge_full", "2000000"),
+                    ("current_now", "2000000"),
+                    ("voltage_now", "10000000"),
+                ],
+                "",
+            )
+            .await;
+            assert_eq!(
+                (&state["seconds_to_full"], &state["source"]),
+                (&json!(1800), &json!("sysfs"))
+            );
+        });
+    }
+
+    #[test]
     fn a_battery_that_does_not_charge_gets_no_estimate() {
         run(async {
             let state = status(

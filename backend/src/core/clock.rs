@@ -84,6 +84,10 @@ impl Clock {
 
 #[cfg(target_os = "linux")]
 fn system_suspended() -> Option<Duration> {
+    #[cfg(test)]
+    if let Some((awake, all)) = tests::clock_times() {
+        return Some(all.saturating_sub(awake));
+    }
     use nix::time::{ClockId, clock_gettime};
     let awake = Duration::from(clock_gettime(ClockId::CLOCK_MONOTONIC).ok()?);
     let all = Duration::from(clock_gettime(ClockId::CLOCK_BOOTTIME).ok()?);
@@ -145,6 +149,32 @@ mod tests {
     fn the_system_can_tell_the_time_spent_suspended() {
         assert!(Clock::real().suspended().is_some());
         assert!(Clock::real().now() <= Clock::real().now());
+    }
+
+    #[cfg(target_os = "linux")]
+    thread_local! {
+        static CLOCK_TIMES: std::cell::Cell<Option<(Duration, Duration)>> =
+            const { std::cell::Cell::new(None) };
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn clock_times() -> Option<(Duration, Duration)> {
+        CLOCK_TIMES.with(|times| times.get())
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn suspended_time_is_the_boot_time_minus_the_monotonic_time() {
+        let suspended = |awake: u64, all: u64| {
+            CLOCK_TIMES.with(|times| {
+                times.set(Some((Duration::from_secs(awake), Duration::from_secs(all))))
+            });
+            let reading = Clock::real().suspended();
+            CLOCK_TIMES.with(|times| times.set(None));
+            reading
+        };
+        assert_eq!(suspended(30, 1030), Some(Duration::from_secs(1000)));
+        assert_eq!(suspended(1030, 30), Some(Duration::ZERO));
     }
 
     /// A time namespace whose clocks are as far apart as after a sleep of 1000 s.

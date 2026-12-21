@@ -461,6 +461,28 @@ fn a_slow_transaction_at_a_hundred_degrees_is_not_killed_by_its_backup() {
     client.close().unwrap();
 }
 
+/// A backup that sees the guardian's ownership gone fails the session instead of swallowing it.
+#[test]
+fn a_backup_faults_when_another_writer_takes_the_fan() {
+    let bench = Bench::new();
+    let client = bench.running_at(&flat(10, 40));
+    bench.heat(60, HARD_MAX_C as i64);
+    assert!(until(1.5, || bench.duty() == Some(100)));
+    reports(&client, 1.5, |state| state["target"] == 100);
+    sleep(1.0); // the guardian and its backup agree on the hard maximum
+    bench
+        .send(pid(&client, "guardian_pid"), Signal::SIGSTOP)
+        .unwrap();
+    bench.poke_duty(50);
+    let text = "Fan ownership changed before independent hard maximum.";
+    assert_eq!(ended(&client, 5.0), ("fault".into(), text.into()));
+    let record = bench.json("last-fault.json");
+    assert_eq!(record["stage"], "backup_sensor");
+    assert_eq!(record["reason"], text);
+    assert_eq!(record["outcome"], "fault");
+    bench.released(2.0);
+}
+
 /// The backup's target is no foreign one: the guardian takes it over, and goes on from there.
 #[test]
 fn full_speed_set_by_the_backup_is_taken_over() {
