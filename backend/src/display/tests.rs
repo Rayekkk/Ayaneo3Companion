@@ -767,13 +767,15 @@ fn a_backup_whose_folder_cannot_be_synced_is_not_a_saved_copy() {
 #[test]
 fn the_display_io_process_writes_and_unlinks_the_definition() {
     let root = Scratch::ayaneo3();
-    let config = root.0.join("home/deck/.config");
+    // As on a console: root gives the files to the user whose home it is.
+    let account = env(&root).account.unwrap();
+    let config = account.home.join(".config");
     let exe = std::env::current_exe()
         .unwrap()
         .to_string_lossy()
         .into_owned();
-    let uid = nix::unistd::geteuid().as_raw().to_string();
-    let gid = nix::unistd::getegid().as_raw().to_string();
+    let uid = account.uid.to_string();
+    let gid = account.gid.to_string();
     let argv = |what: &str| {
         [
             exe.clone(),
