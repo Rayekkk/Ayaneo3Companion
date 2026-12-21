@@ -47,6 +47,43 @@ fn the_first_change_is_merged_into_what_the_controller_has_and_keeps_it_for_an_u
     });
 }
 
+/// What was saved is the user's choice even where the controller's report cannot show it: lights off, or a colour the
+/// firmware rounds on the way out and back.
+#[test]
+fn a_change_keeps_the_saved_colour_and_never_reads_it_back_from_the_report() {
+    run(async {
+        for (saved, changed) in [
+            (
+                json!({"rgb_mode": "off", "color": "6600ff"}),
+                json!({"brightness": 50}),
+            ),
+            (
+                json!({"rgb_mode": "solid", "color": "0011ff", "brightness": 100}),
+                json!({"brightness": 40}),
+            ),
+        ] {
+            let console = Console::saved(json!({"controller": saved}));
+            console.call("set_controller", changed).await.unwrap();
+            let settings = console.settings();
+            assert_eq!(settings["controller"]["color"], saved["color"], "{saved}");
+            assert_eq!(console.state("controller")["color"], saved["color"]);
+        }
+    });
+}
+
+#[test]
+fn a_boolean_gain_from_the_panel_is_one_percent() {
+    run(async {
+        let console = Console::new();
+        console
+            .call("set_vibration_gain", json!(true))
+            .await
+            .unwrap();
+        assert_eq!(console.state("controller")["ff_gain"], 1);
+        assert_eq!(console.gain(), Some(655));
+    });
+}
+
 #[test]
 fn a_controller_that_does_not_say_what_it_shows_is_never_given_the_plugins_colours() {
     run(async {

@@ -299,6 +299,91 @@ fn a_look_only_detects() {
     });
 }
 
+/// A look from the panel while a session is resetting the controller must not believe a node that is briefly missing
+/// and overwrite what the session published.
+#[test]
+fn a_look_during_a_reset_does_not_overwrite_the_sessions_state() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    run(async {
+        let console = chosen();
+        let ran = Arc::new(AtomicBool::new(false));
+        let seen = ran.clone();
+        let desk = console.controller.desk.clone();
+        let root = console.root.0.clone();
+        let op = console.op(Kind::Work);
+        console.firmware.lock().during = Some(Box::new(move |frame| {
+            if frame[4] == 0x09 && frame[20] == 0x88 {
+                seen.store(true, Ordering::SeqCst);
+                std::fs::remove_file(root.join(HIDRAW)).unwrap();
+                super::super::look(&op, &desk).unwrap();
+                let state = desk.state();
+                assert_eq!(state.phase, crate::controller::modules::Phase::Resetting);
+                assert_eq!(
+                    state.supported,
+                    Some(true),
+                    "the node is only gone for the reset"
+                );
+                assert!(state.error.is_empty(), "{}", state.error);
+            }
+        }));
+        console.call("reset_modules", json!(null)).await.unwrap();
+        assert!(
+            ran.load(Ordering::SeqCst),
+            "the look ran while the reset was in progress"
+        );
+    });
+}
+
+#[test]
+fn a_new_controller_reports_tm_guard_on_before_anything_was_loaded() {
+    let console = Console::new();
+    let state = Controller::new(&console.env).state();
+    assert_eq!(state["tm_guard_enabled"], true);
+    assert_eq!(state["tm_guard_status"], "Monitoring");
+}
+
+#[test]
+fn preparing_the_controller_loads_the_ec_driver_when_the_kernel_has_none() {
+    run(async {
+        let console = Console::new();
+        // older kernel: the controller's power only through ec_sys, not yet writable
+        std::fs::remove_dir_all(console.path("sys/devices/platform/ayaneo-ec")).unwrap();
+        let mut registers = [0x77u8; 256];
+        registers[0x2D] = 0xFE;
+        registers[0x2F] = 0;
+        console.root.write("sys/kernel/debug/ec/ec0/io", registers);
+        console
+            .root
+            .write("sys/module/ec_sys/parameters/write_support", "N\n");
+        let op = console.op(Kind::Work);
+        super::super::prepare(&op).await;
+        assert_eq!(
+            console.env.programs.ran(),
+            ["modprobe ec_sys write_support=1"]
+        );
+    });
+}
+
+#[test]
+fn preparing_on_another_console_leaves_the_reason_in_the_log() {
+    run(async {
+        let console = Console::new();
+        let product = "sys/class/dmi/id/product_name";
+        console.root.write(product, "AYANEO 2S\n");
+        let op = console.op(Kind::Work);
+        super::super::prepare(&op).await;
+        assert_eq!(
+            console.env.programs.ran(),
+            [""; 0],
+            "no module is loaded on another console"
+        );
+        assert!(
+            console.env.diag.find("ec_driver_unavailable").is_some(),
+            "the failed preparation is logged"
+        );
+    });
+}
+
 /// As the core runs it: the monitor beside the calls.
 #[test]
 fn the_monitor_starts_follows_and_ends_with_the_module() {

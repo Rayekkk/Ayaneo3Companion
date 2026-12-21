@@ -467,6 +467,40 @@ mod tests {
     }
 
     #[test]
+    fn a_boolean_is_a_whole_number_as_an_older_settings_file_has_it() {
+        assert_eq!(whole(&json!(true)), Some(1));
+        assert_eq!(whole(&json!(false)), Some(0));
+        assert_eq!(number(Some(&json!(true))).unwrap(), 1);
+        let on = Config::saved(&json!({"ff_gain": true, "brightness": true}));
+        assert_eq!((on.ff_gain, on.brightness), (1, 1));
+        let off = Config::saved(&json!({"ff_gain": false, "brightness": false}));
+        assert_eq!((off.ff_gain, off.brightness), (0, 0));
+    }
+
+    #[test]
+    fn lights_off_send_a_black_frame_instead_of_the_chosen_colour() {
+        let config = Config::saved(&json!({"rgb_mode": "off", "color": "6600ff"}));
+        let frame = config.look().frame(Action::Apply);
+        assert_eq!(&frame[8..16], &[0xff, 0, 0, 0, 0xff, 0, 0, 0]);
+    }
+
+    #[test]
+    fn a_solid_colour_is_shifted_brightened_and_read_back_as_the_chosen_bytes() {
+        let look = |color: &str| {
+            let config =
+                Config::saved(&json!({"color": color, "rgb_mode": "solid", "brightness": 100}));
+            (config, config.look())
+        };
+        let (config, chosen) = look("804020");
+        let frame = chosen.frame(Action::Apply);
+        assert_eq!(&frame[8..16], &[1, 128, 80, 32, 1, 128, 80, 32]);
+        assert_eq!(
+            Config::read(&chosen, config.ff_gain).json()["color"],
+            "804020"
+        );
+    }
+
+    #[test]
     fn tm_mode_is_told_by_byte_18_and_an_unknown_mode_is_left_alone() {
         for case in vectors("controller", "controller_requires_custom") {
             let data = bytes(&case["in"][0]);

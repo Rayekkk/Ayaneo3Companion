@@ -623,3 +623,44 @@ fn no_command_is_sent_before_the_gamepad_of_tm_mode_is_there() {
     console.tick();
     assert!(console.sent().contains(&"custom".to_owned()));
 }
+
+/// Work that was stopped writes no rule and starts no udev program.
+#[test]
+fn a_stopped_hide_writes_no_rule_and_starts_no_program() {
+    use crate::controller::hide::{RULE, hide};
+    run(async {
+        let console = Console::new();
+        let desk = console.controller.desk.clone();
+        let (op, stop) = op(&console.env, Name::Controller, Kind::Work);
+        stop.request();
+        hide(&op, &desk).await;
+        assert!(
+            !console.path(RULE).exists(),
+            "a stopped work leaves no rule"
+        );
+        assert_eq!(console.env.programs.ran(), [""; 0]);
+        assert!(console.env.diag.find("tm_gamepad_rule_failed").is_none());
+    });
+}
+
+/// The rule is read by udev; an old restrictive mode must not survive the plugin's rewrite.
+#[cfg(unix)]
+#[test]
+fn rewriting_the_tm_rule_forces_it_readable_0644() {
+    use std::os::unix::fs::PermissionsExt;
+
+    use crate::controller::hide::{RULE, hide};
+    run(async {
+        let console = Console::new();
+        let desk = console.controller.desk.clone();
+        console.root.write(RULE, "old rule\n");
+        std::fs::set_permissions(console.path(RULE), PermissionsExt::from_mode(0o600)).unwrap();
+        hide(&console.op(Kind::Work), &desk).await;
+        let mode = std::fs::metadata(console.path(RULE))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o644, "{mode:o}");
+    });
+}

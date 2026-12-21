@@ -359,3 +359,173 @@ fn an_uninstall_does_every_step_whatever_fails_and_stores_once() {
         assert_eq!(console.env.programs.ran(), [QUEUED]);
     });
 }
+
+#[cfg(unix)]
+#[test]
+fn the_installed_map_is_always_readable_0644() {
+    use std::os::unix::fs::PermissionsExt;
+    run(async {
+        let console = Console::new();
+        console.root.write(MAP, asset(&console));
+        std::fs::set_permissions(console.path(MAP), PermissionsExt::from_mode(0o600)).unwrap();
+        console.call("set_button_fix", json!(true)).await.unwrap();
+        let mode = std::fs::metadata(console.path(MAP))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o644, "{mode:o}");
+    });
+}
+
+/// The capability map folder is read by InputPlumber; an old restrictive umask must not make it private.
+#[cfg(unix)]
+mod permissions {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn the_map_folder_created_under_a_restrictive_umask_is_still_0755() {
+        let done = crate::core::testing::alone(
+            "controller::tests::buttons::permissions::the_folder_alone",
+        )
+        .output()
+        .unwrap();
+        let text = String::from_utf8_lossy(&done.stdout);
+        let errors = String::from_utf8_lossy(&done.stderr);
+        assert!(done.status.success(), "{text}: {errors}");
+        assert!(text.contains("folder mode: 755"), "{text}");
+    }
+
+    #[test]
+    #[ignore = "started by the test above"]
+    fn the_folder_alone() {
+        nix::sys::stat::umask(nix::sys::stat::Mode::from_bits_truncate(0o077));
+        run(async {
+            let console = Console::new();
+            console.call("set_button_fix", json!(true)).await.unwrap();
+            let folder = console.path(MAP).parent().unwrap().to_path_buf();
+            let mode = std::fs::metadata(&folder).unwrap().permissions().mode() & 0o777;
+            println!("folder mode: {mode:o}");
+        });
+    }
+}
+
+#[test]
+fn putting_back_removes_what_was_added_since() {
+    let console = Console::new();
+    let op = console.op(Kind::Work);
+    let old = format!("{}# earlier version\n", asset(&console));
+    console.root.write(OLD, "old");
+    console.root.write(MAP, &old);
+    assert_eq!(super::super::buttons::owned(&op).len(), 2);
+    let files = vec![(console.path(OLD), b"old".to_vec())];
+    assert!(super::super::buttons::put_back(&op, &files).is_empty());
+    assert!(
+        !console.path(MAP).exists(),
+        "the map added by the failed switch is removed"
+    );
+    assert_eq!(console.root.read(OLD), "old");
+}
+
+#[test]
+fn a_failed_switch_puts_back_the_map_the_plugin_had_before() {
+    run(async {
+        let mut console = Console::new();
+        let old = format!("{}# earlier version\n", asset(&console));
+        console.root.write(MAP, &old);
+        console.env.programs = Programs::fake(|_| ended(1, ""));
+        let error = console.call("set_button_fix", json!(true)).await;
+        assert!(error.is_err());
+        assert_eq!(
+            console.root.read(MAP),
+            old,
+            "the plugin's earlier map came back"
+        );
+        assert_eq!(console.settings(), json!({}));
+    });
+}
+
+#[test]
+fn a_long_map_with_the_marker_is_still_the_plugins_own() {
+    run(async {
+        let console = Console::new();
+        let mut big = asset(&console);
+        big.push_str(&"# padding\n".repeat(400));
+        assert!(
+            big.len() > 2048,
+            "past the smallest limit a broken limit could be"
+        );
+        console.root.write(MAP, &big);
+        let owned = super::super::buttons::owned(&console.op(Kind::Work));
+        assert!(owned.iter().any(|(path, _)| *path == console.path(MAP)));
+        console.call("set_button_fix", json!(true)).await.unwrap();
+        assert_eq!(console.root.read(MAP), asset(&console));
+    });
+}
+
+#[test]
+fn a_map_with_windows_line_ends_is_still_the_plugins() {
+    let console = Console::new();
+    let op = console.op(Kind::Work);
+    let lf = asset(&console);
+    let crlf = lf.replace('\n', "\r\n");
+    console.root.write(MAP, &crlf);
+    let owned = super::super::buttons::owned(&op);
+    assert!(
+        owned.iter().any(|(path, _)| *path == console.path(MAP)),
+        "a CRLF map is recognised by its marker"
+    );
+    // and the checkout's line ends of the asset do not change what is installed
+    let asset_path = "plugins/Ayaneo3Companion/assets/ayaneo3-companion.yaml";
+    console.root.write(asset_path, &crlf);
+    console.root.write(MAP, &lf);
+    assert!(
+        super::super::buttons::installed(&op),
+        "the CRLF asset equals the installed map"
+    );
+}
+
+#[test]
+fn a_foreign_map_of_any_length_is_never_taken_for_ours() {
+    run(async {
+        let console = Console::new();
+        let foreign = "name: External aya7 override\n# long enough to have a window of 32 bytes\n";
+        assert!(foreign.len() >= 32);
+        console.root.write(MAP, foreign);
+        let owned = super::super::buttons::owned(&console.op(Kind::Work));
+        assert!(owned.is_empty());
+        let error = console
+            .call("set_button_fix", json!(true))
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error.message(),
+            "another aya7 InputPlumber override already exists"
+        );
+        assert_eq!(console.root.read(MAP), foreign);
+        uninstall(&console).await.unwrap();
+        assert_eq!(console.root.read(MAP), foreign);
+    });
+}
+
+#[test]
+fn a_lone_old_map_does_not_count_as_the_current_binding() {
+    // the saved choice alone, with only an older version's file on disk
+    let console = Console::saved(json!({"button_fix_enabled": true}));
+    console.root.write(OLD, "old");
+    let desk = console.controller.desk.clone();
+    let op = console.op(Kind::Work);
+    assert!(super::super::calls::migrate_buttons(&op, &desk).unwrap());
+    assert_eq!(console.root.read(MAP), asset(&console));
+    assert!(!console.path(OLD).exists(), "the older file is cleaned up");
+    // the map plus an older file beside it is not current either
+    let console = Console::saved(json!({"button_fix_enabled": true}));
+    console.root.write(MAP, asset(&console));
+    console.root.write(OLD, "old");
+    let desk = console.controller.desk.clone();
+    let op = console.op(Kind::Work);
+    assert!(super::super::calls::migrate_buttons(&op, &desk).unwrap());
+    assert_eq!(console.root.read(MAP), asset(&console));
+    assert!(!console.path(OLD).exists());
+}

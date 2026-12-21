@@ -227,6 +227,114 @@ fn what_is_no_input_device_neither_rumbles_nor_holds_keys() {
     assert_eq!(gone.kind(), io::ErrorKind::NotFound);
 }
 
+#[test]
+fn only_the_right_ids_on_the_internal_pad_port_are_the_gamepad() {
+    for ids in [
+        ["045e", "1234"],
+        ["1234", "028e"],
+        ["045e", "028f"],
+        ["1c4e", "028e"],
+    ] {
+        let console = Console::new();
+        input(&console.root, 7, ids, "usb-0000:c4:00.3-2/input0");
+        let mut inputs = Inputs::default();
+        inputs.refresh(&console.env.root, &console.firmware);
+        assert!(inputs.pad().is_none(), "{ids:?}");
+    }
+}
+
+#[test]
+fn a_save_cut_short_by_a_stop_is_not_an_unanswered_save() {
+    let console = Console::new();
+    console.firmware.lock().deaf = vec![0x05];
+    let (op, stop) = op(&console.env, Name::Controller, Kind::Work);
+    console.firmware.lock().during = Some(Box::new(move |frame| {
+        if frame[4] == 0x05 {
+            stop.request();
+        }
+    }));
+    let node = find(&console.env.root).unwrap();
+    let mut talk = Talk::open(&op, &console.firmware, &node).unwrap();
+    assert_eq!(talk.save().unwrap(), Saved::NotWaited);
+    assert!(
+        console
+            .env
+            .diag
+            .find("controller_save_unanswered")
+            .is_none()
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_link_is_never_opened_as_a_device() {
+    use crate::controller::hid::{Devices, System};
+    let console = Console::new();
+    let target = console.path("dev/elsewhere");
+    std::fs::write(&target, b"not a device").unwrap();
+    let link = console.path("dev/hidraw-link");
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    let opened = System.open(&link);
+    assert!(opened.is_err(), "O_NOFOLLOW refuses a symbolic link");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_read_error_is_an_error_not_a_missing_report() {
+    let console = Console::new();
+    let mut dir = std::fs::File::open(console.path("dev")).unwrap();
+    assert!(
+        dir.receive(Duration::ZERO).is_err(),
+        "a directory cannot be read as a report and that is an error"
+    );
+}
+
+/// Between poll saying a report is there and the read, another reader of the same socket can take it: the
+/// non-blocking read then finds none, which is no report rather than an error.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_read_that_would_block_is_no_report_not_an_error() {
+    use std::io::Write;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use nix::sys::socket::{AddressFamily, SockFlag, SockType, socketpair};
+
+    let flags = SockFlag::SOCK_NONBLOCK | SockFlag::SOCK_CLOEXEC;
+    let pair = socketpair(AddressFamily::Unix, SockType::SeqPacket, None, flags);
+    let (ours, theirs) = pair.unwrap();
+    let mut link = std::fs::File::from(ours);
+    let mut peer = std::fs::File::from(theirs);
+    let stop = Arc::new(AtomicBool::new(false));
+    let writing = stop.clone();
+    let writer = std::thread::spawn(move || {
+        while !writing.load(Ordering::Relaxed) {
+            if peer.write(&[1]).is_err() {
+                std::thread::yield_now();
+            }
+        }
+    });
+    let mut thief = link.try_clone().unwrap();
+    let stealing = stop.clone();
+    let thief = std::thread::spawn(move || {
+        let mut report = [0u8; 64];
+        while !stealing.load(Ordering::Relaxed) {
+            if std::io::Read::read(&mut thief, &mut report).is_err() {
+                std::thread::yield_now();
+            }
+        }
+    });
+    for _ in 0..300_000 {
+        match link.receive(Duration::ZERO) {
+            Ok(Some(report)) => assert_eq!(report, [1]),
+            Ok(None) => {}
+            Err(error) => panic!("a report taken by another reader is no error: {error}"),
+        }
+    }
+    stop.store(true, Ordering::Relaxed);
+    writer.join().unwrap();
+    thief.join().unwrap();
+}
+
 proptest! {
     #![proptest_config(cases(48))]
 
