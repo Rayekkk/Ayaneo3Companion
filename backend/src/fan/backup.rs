@@ -102,7 +102,7 @@ impl Backup<'_> {
                 return Ok(("Fan owner progress lease expired", "retry"));
             }
             // wakes at once when the guardian dies or is done
-            let wait = (pulse + LEASE_S - monotonic()).clamp(0.0, 0.5);
+            let wait = lease_wait(pulse, monotonic());
             any_readable(&[self.owner.as_fd(), term.0.as_fd()], wait)?;
             if readable(self.owner.as_fd(), 0.0)? {
                 self.stage = "backup_owner_exit";
@@ -174,6 +174,11 @@ impl Backup<'_> {
             self.files.remove();
         }
     }
+}
+
+/// How long the backup may wait before the guardian's last pulse has used up its lease: at most half a second.
+pub(super) fn lease_wait(pulse: f64, now: f64) -> f64 {
+    (pulse + LEASE_S - now).clamp(0.0, 0.5)
 }
 
 /// Full speed at 100 °C whatever the guardian does. The fan's lock covers the owned target and both writers; the marker

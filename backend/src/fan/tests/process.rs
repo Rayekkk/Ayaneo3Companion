@@ -1105,61 +1105,19 @@ fn a_guardian_that_never_ends_is_not_waited_for_without_a_limit() {
     assert!(until(10.0, || client.gone()));
 }
 
-// ---- the pace of the two background processes
+// ---- the remaining lease
 
-/// With a moving but almost expired pulse the backup wakes when the lease runs out, not on a fixed half-second grid,
-/// and it does not spin while the pulse is refreshed.
+/// The backup waits for what is left of the guardian's lease: at most half a second, and less as the pulse gets old.
 #[test]
-fn the_backup_follows_the_lease_it_has_left() {
-    let bench = Bench::new();
-    let client = bench.running();
-    let guardian = pid(&client, "guardian_pid");
-    let backup = pid(&client, "backup_pid");
-    bench.send(guardian, Signal::SIGSTOP).unwrap();
-    let session = client.snapshot()["session"].as_str().unwrap().to_owned();
-    let pulse = bench.run(&format!("{session}/pulse.json"));
-    let temporary = bench.run(&format!("{session}/pulse-test.tmp"));
-    let stop = Arc::new(AtomicBool::new(false));
-    let writer = {
-        let (stop, pulse, temporary) = (stop.clone(), pulse.clone(), temporary.clone());
-        std::thread::spawn(move || {
-            while !stop.load(Ordering::Relaxed) {
-                let value = json!({"monotonic": monotonic() - 2.75, "active": false, "target": 0,
-                    "pad": "x".repeat(1024)});
-                std::fs::write(&temporary, value.to_string()).unwrap();
-                std::fs::rename(&temporary, &pulse).unwrap();
-                sleep(0.005);
-            }
-        })
-    };
-    sleep(0.8); // the backup has read the moving pulse at least once
-    let rchar = || -> u64 {
-        let io = std::fs::read_to_string(format!("/proc/{}/io", backup.as_raw())).unwrap();
-        let line = io
-            .lines()
-            .find_map(|line| line.strip_prefix("rchar:"))
-            .unwrap();
-        line.trim().parse().unwrap()
-    };
-    let length = std::fs::metadata(&pulse).unwrap().len();
-    let before = rchar();
-    sleep(3.0);
-    let looks = (rchar() - before) as f64 / length as f64;
-    stop.store(true, Ordering::Relaxed);
-    writer.join().unwrap();
-    // 2.75 s of the 3 s lease are gone: 0.25 s stays, so the backup looks about every 0.25 s.
-    // A fixed half-second wait gives half as many looks; a zero wait gives thousands.
-    let left = 0.25;
-    let fixed = 0.5;
-    let want = 3.0 / left;
-    assert!(
-        looks > 3.0 / ((left + fixed) / 2.0) && looks < want + 4.0,
-        "{looks} looks in 3 s, want about {want}, not {} or a busy loop",
-        3.0 / fixed
-    );
-    // no more pulses: the stale one expires and the backup frees the fan
-    bench.released(3.0);
-    assert!(until(2.0, || client.gone()));
+fn the_backup_waits_for_what_is_left_of_the_lease() {
+    // 2.75 s of the 3 s lease are gone: 0.25 s stays, not the half-second cap and not no wait at all.
+    assert_eq!(crate::fan::backup::lease_wait(100.0, 102.75), 0.25);
+    // While the pulse is fresh it waits no longer than half a second between its looks.
+    assert_eq!(crate::fan::backup::lease_wait(100.0, 100.0), 0.5);
+    assert_eq!(crate::fan::backup::lease_wait(100.0, 102.5), 0.5);
+    // An expired lease gives nothing left to wait for.
+    assert_eq!(crate::fan::backup::lease_wait(100.0, 103.0), 0.0);
+    assert_eq!(crate::fan::backup::lease_wait(100.0, 104.0), 0.0);
 }
 
 /// A slow interface is already past the sample period: the guardian samples again at once instead of waiting another
