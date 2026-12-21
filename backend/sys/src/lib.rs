@@ -135,7 +135,7 @@ pub fn usb_reset(device: std::os::fd::BorrowedFd) -> io::Result<()> {
 mod tests {
     use std::cell::RefCell;
     use std::fs::File;
-    use std::os::fd::AsFd;
+    use std::os::fd::{AsFd, AsRawFd};
 
     use super::*;
 
@@ -293,5 +293,112 @@ mod tests {
             let error = with(fails(), call).0.unwrap_err();
             assert_eq!(error.raw_os_error(), Some(libc::ENODEV));
         }
+    }
+
+    #[test]
+    fn own_fd_takes_a_real_descriptor_and_sets_close_on_exec() {
+        // Without O_CLOEXEC, so the flag checked below is the one own_fd had to set.
+        // SAFETY: the path is a valid C string and O_RDONLY needs no further argument.
+        let raw = unsafe { libc::open(c"/dev/null".as_ptr(), libc::O_RDONLY) };
+        assert!(raw >= 0, "open /dev/null: {}", io::Error::last_os_error());
+        // SAFETY: raw is open until own_fd takes it or the error branch below closes it.
+        let flags = unsafe { libc::fcntl(raw, libc::F_GETFD) };
+        assert!(flags >= 0, "F_GETFD: {}", io::Error::last_os_error());
+        assert_eq!(
+            flags & libc::FD_CLOEXEC,
+            0,
+            "the descriptor starts without FD_CLOEXEC"
+        );
+        let owned = match own_fd(raw) {
+            Ok(owned) => owned,
+            Err(error) => {
+                // SAFETY: own_fd refused the descriptor, so it is still open and only this test owns it.
+                unsafe { libc::close(raw) };
+                panic!("own_fd refused a valid descriptor: {error}");
+            }
+        };
+        // SAFETY: owned keeps the descriptor open until the end of this test.
+        let flags = unsafe { libc::fcntl(owned.as_raw_fd(), libc::F_GETFD) };
+        assert!(flags >= 0, "F_GETFD: {}", io::Error::last_os_error());
+        assert_ne!(
+            flags & libc::FD_CLOEXEC,
+            0,
+            "own_fd must close the descriptor on exec"
+        );
+    }
+
+    #[test]
+    fn own_fd_refuses_a_descriptor_that_is_not_open() {
+        let error = own_fd(-1).unwrap_err();
+        assert_eq!(error.raw_os_error(), Some(libc::EBADF));
+    }
+
+    #[test]
+    fn a_pidfd_opens_for_this_process_and_the_kernel_error_comes_through() {
+        let pidfd = pidfd_open(std::process::id()).expect("pidfd_open of this process");
+        drop(pidfd);
+
+        // u32::MAX is -1 as a pid_t: pidfd_open refuses it with EINVAL, not the EBADF of a closed descriptor.
+        let error = pidfd_open(u32::MAX).unwrap_err();
+        assert_eq!(error.raw_os_error(), Some(libc::EINVAL));
+    }
+
+    #[test]
+    fn a_pidfd_can_be_the_descriptor_zero() {
+        const CHILD: &str = "AYANEO_SYS_PIDFD_ZERO_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            // SAFETY: this child process owns its descriptor table; closing stdin frees descriptor 0.
+            let closed = unsafe { libc::close(libc::STDIN_FILENO) };
+            assert_eq!(closed, 0);
+            let pidfd =
+                pidfd_open(std::process::id()).expect("pidfd_open with a free descriptor 0");
+            assert_eq!(
+                pidfd.as_raw_fd(),
+                0,
+                "pidfd_open must accept the lowest free descriptor"
+            );
+            return;
+        }
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "--test-threads=1",
+                "tests::a_pidfd_can_be_the_descriptor_zero",
+            ])
+            .env(CHILD, "1")
+            .stdin(std::process::Stdio::null())
+            .output()
+            .expect("run this test alone in a child process");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("1 passed"),
+            "child status {}: stdout={stdout} stderr={}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    #[test]
+    fn pidfd_kill_kills_our_own_child_and_reports_it_gone_after_reaping() {
+        use std::os::unix::process::ExitStatusExt;
+
+        // A process of this test, not anyone else's: it sleeps until killed or until its short life ends.
+        let mut child = std::process::Command::new("sleep")
+            .arg("3")
+            .spawn()
+            .expect("spawn sleep");
+        let pidfd = pidfd_open(child.id()).expect("pidfd of our child");
+        let killed = pidfd_kill(pidfd.as_fd());
+        let status = child.wait().expect("reap our child");
+        assert!(killed.is_ok(), "pidfd_kill of a live child: {killed:?}");
+        assert_eq!(
+            status.signal(),
+            Some(libc::SIGKILL),
+            "wait status: {status:?}"
+        );
+
+        // Reaped, the process is gone; signalling its pidfd again is ESRCH, not a silent success.
+        let error = pidfd_kill(pidfd.as_fd()).unwrap_err();
+        assert_eq!(error.raw_os_error(), Some(libc::ESRCH));
     }
 }
