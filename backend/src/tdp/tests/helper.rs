@@ -159,6 +159,34 @@ fn a_changed_binary_never_runs_and_is_replaced() {
     });
 }
 
+/// A binary that cannot be removed is an error, never a reason to fetch the archive over it.
+#[cfg(unix)]
+#[test]
+fn a_binary_that_cannot_be_removed_is_not_downloaded_over() {
+    use std::os::unix::fs::PermissionsExt;
+    run(async {
+        let bench = Bench::new();
+        let binary = bench.helper_folder().join("ryzenadj");
+        std::fs::write(&binary, "changed").unwrap();
+        let folder = bench.helper_folder();
+        std::fs::set_permissions(&folder, PermissionsExt::from_mode(0o500)).unwrap();
+        let error = bench.refusal("retry_helper", json!([])).await;
+        std::fs::set_permissions(&folder, PermissionsExt::from_mode(0o700)).unwrap();
+        assert!(error.contains("Permission denied"), "{error}");
+        assert_eq!(bench.state().downloads, 0);
+        assert_eq!(std::fs::read(&binary).unwrap(), b"changed");
+    });
+    run(async {
+        let bench = Bench::new();
+        let binary = bench.helper_folder().join("ryzenadj");
+        std::fs::remove_file(&binary).unwrap();
+        std::fs::create_dir(&binary).unwrap();
+        let error = bench.refusal("retry_helper", json!([])).await;
+        assert!(error.contains("directory"), "{error}");
+        assert_eq!(bench.state().downloads, 0);
+    });
+}
+
 #[cfg(unix)]
 #[test]
 fn a_binary_others_could_change_never_runs() {

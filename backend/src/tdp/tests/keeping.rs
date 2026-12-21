@@ -158,6 +158,44 @@ fn each_pass_sees_the_drift_of_the_last_five_seconds() {
     });
 }
 
+/// Without readback there is nothing to read, so no keep, settle or sample runs `--info`.
+#[test]
+fn without_readback_the_info_program_is_never_run() {
+    run(async {
+        let bench = Bench::new().saved(performance());
+        bench.state().readback = false;
+        let bench = bench.ready().await;
+        bench.state().infos = 0;
+        bench.pass_after(5).await;
+        bench.tdp.control.settle(&bench.op).await.unwrap();
+        bench.tdp.control.refresh_info(&bench.op).await.unwrap();
+        assert_eq!(bench.state().infos, 0, "there is no readback to look for");
+        assert!(
+            bench.tdp.control.inner().helper,
+            "the helper is still there"
+        );
+        bench.unload().await;
+    });
+}
+
+/// A read that should not happen at all must not condemn a binary that was changed meanwhile.
+#[test]
+fn without_readback_a_changed_binary_is_not_noticed_by_a_read() {
+    run(async {
+        let bench = Bench::new().saved(performance());
+        bench.state().readback = false;
+        let bench = bench.ready().await;
+        std::fs::write(bench.helper_folder().join("ryzenadj"), "changed").unwrap();
+        bench.state().infos = 0;
+        bench.pass_after(5).await;
+        bench.tdp.control.refresh_info(&bench.op).await.unwrap();
+        assert!(bench.tdp.control.inner().helper);
+        assert!(bench.env.diag.find("helper_verification_failed").is_none());
+        assert_eq!(bench.state().infos, 0);
+        bench.unload().await;
+    });
+}
+
 #[test]
 fn a_limit_the_smu_does_not_keep_is_left_after_three_tries_until_it_moves() {
     run(async {

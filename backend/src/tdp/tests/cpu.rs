@@ -628,6 +628,46 @@ fn the_offered_epp_words_are_names_and_custom_only() {
     }
 }
 
+/// Custom alone is a numeric EPP on every policy, while lists with nothing in common are no choice at all.
+#[test]
+fn custom_only_offers_numbers_and_disjoint_names_offer_nothing() {
+    let bench = Bench::new();
+    for policy in 0..2 {
+        let path = format!("{POLICY}{policy}/energy_performance_available_preferences");
+        bench.root.write(&path, "custom");
+    }
+    let epp = Epp::read(&bench.root.root(), &RealIo);
+    assert!(epp.available, "{}", epp.error);
+    assert_eq!(epp.error, "");
+    assert!(epp.names.is_empty());
+    assert!(epp.numbers);
+    assert_eq!((epp.value.as_deref(), epp.number), (Some("77"), Some(77)));
+    Epp::write(&bench.op, &RealIo, "50").unwrap();
+    assert_eq!(bench.cpu(), "0 50");
+
+    let bench = Bench::new();
+    for (policy, names) in [
+        (0, "performance balance_performance"),
+        (1, "power balance_power"),
+    ] {
+        let path = format!("{POLICY}{policy}/energy_performance_available_preferences");
+        bench.root.write(&path, names);
+    }
+    let epp = Epp::read(&bench.root.root(), &RealIo);
+    assert!(!epp.available);
+    assert_eq!(
+        epp.error,
+        "no EPP preference is supported by every CPU policy"
+    );
+    let not = Epp::write(&bench.op, &RealIo, "77").unwrap_err();
+    assert_eq!(
+        not.error,
+        "no EPP preference is supported by every CPU policy"
+    );
+    assert!(not.restored);
+    assert_eq!(bench.cpu(), "0 77", "nothing was written");
+}
+
 #[test]
 fn a_kernel_without_epp_files_is_unsupported_not_broken() {
     let bench = Bench::new();

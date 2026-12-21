@@ -177,6 +177,49 @@ fn a_lower_curve_slows_the_fan() {
     }
 }
 
+/// A temperature that only meets the speed already running still becomes the peak the fall is measured from.
+#[test]
+fn a_temperature_at_the_target_still_marks_the_peak_for_the_fall() {
+    let curve: Curve = [
+        [0, 10],
+        [30, 10],
+        [40, 30],
+        [55, 50],
+        [60, 50],
+        [70, 50],
+        [85, 50],
+        [100, 50],
+    ];
+    let mut control = CurveControl::new(0.0, 60.0, &curve);
+    assert_eq!(control.target, 50);
+    assert_eq!(control.step(&curve, 55.0, 1.0), 50);
+    assert_eq!(control.step(&curve, 54.0, 7.0), 50);
+    assert_eq!(control.step(&curve, 54.0, 12.0), 49);
+}
+
+/// After a retarget to a flat curve two degrees warmer than the old peak the fan still settles down to its speed.
+#[test]
+fn a_flat_curve_after_a_retarget_settles_all_the_way_down() {
+    let stale = BALANCED.map(|[t, _]| [t, MAX_PCT]);
+    let flat: Curve = [
+        [0, 50],
+        [20, 50],
+        [35, 50],
+        [50, 50],
+        [65, 50],
+        [80, 50],
+        [95, 50],
+        [100, 50],
+    ];
+    let mut control = CurveControl::new(0.0, 51.0, &stale);
+    assert_eq!(control.target, 100);
+    control.retarget(50.0, 0.0);
+    let seen: Vec<i64> = (0..10)
+        .map(|step| control.step(&flat, 52.25, 5.25 + 2.0 * f64::from(step)))
+        .collect();
+    assert_eq!(seen, [95, 90, 85, 80, 75, 70, 65, 60, 55, 50]);
+}
+
 #[test]
 fn a_fan_that_turns_far_too_slowly_is_stalled() {
     let slowest = BALANCED.map(|[t, _]| [t, MIN_PCT]);
