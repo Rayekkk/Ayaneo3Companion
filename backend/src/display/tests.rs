@@ -654,6 +654,239 @@ fn links_are_refused_and_never_followed() {
     });
 }
 
+#[test]
+fn a_helper_failure_is_refused_logged_and_rolled_back() {
+    run(async {
+        let failures = |console: &Console| {
+            console
+                .env
+                .diag
+                .records()
+                .into_iter()
+                .filter(|record| record["event"] == "script_change_failed")
+                .collect::<Vec<_>>()
+        };
+        for (what, on, verb, codes) in [
+            ("write", true, "write", &[1, 2][..]),
+            ("unlink", false, "remove", &[1][..]),
+        ] {
+            for &code in codes {
+                let mut console = Console::new();
+                if !on {
+                    console.set(true, false).await.unwrap();
+                }
+                console.env.programs = Programs::fake(move |_| ended(code, ""));
+                let text = console.refused(on, false).await;
+                let case = format!("{what} {code}");
+                assert_eq!(
+                    text,
+                    format!(
+                        "could not {verb} the display definition; previous hardware settings restored"
+                    ),
+                    "{case}"
+                );
+                let failures = failures(&console);
+                assert_eq!(failures.len(), 1, "{case}");
+                assert_eq!(failures[0]["context"]["stage"], what, "{case}");
+                assert_eq!(failures[0]["context"]["returncode"], code, "{case}");
+                assert_eq!(console.script().is_some(), !on, "{case}");
+                assert_eq!(console.saved(), (!on).then_some(json!(true)), "{case}");
+                assert_eq!(console.display.state()["screen_fix_enabled"], !on, "{case}");
+            }
+        }
+    });
+}
+
+#[test]
+fn a_definition_already_gone_is_removed_quietly() {
+    run(async {
+        let mut console = Console::new();
+        console.set(true, false).await.unwrap();
+        console.env.programs = Programs::fake(|_| ended(2, ""));
+        console.set(false, false).await.unwrap();
+        assert_eq!(console.saved(), Some(json!(false)));
+        assert_eq!(console.display.state()["screen_fix_enabled"], false);
+        assert_eq!(
+            console.script().unwrap(),
+            ours(),
+            "the fake helper removed nothing"
+        );
+        assert!(
+            console
+                .env
+                .diag
+                .records()
+                .iter()
+                .all(|record| record["event"] != "script_change_failed")
+        );
+    });
+}
+
+#[test]
+fn only_our_own_backup_names_can_be_restored() {
+    let console = Console::new();
+    let good = format!("{BACKUPS}/{}-20261220-140000-a.bak", script::NAME);
+    console.root.write(&good, "-- proper\n");
+    console.written(&good, 60);
+    for (name, text, ago) in [
+        ("notes.bak".to_owned(), "-- only .bak\n", 5),
+        (format!("{}-decoy", script::NAME), "-- only the prefix\n", 1),
+    ] {
+        let path = format!("{BACKUPS}/{name}");
+        console.root.write(&path, text);
+        console.written(&path, ago);
+    }
+    let replaced = script::replaced(&console.op(Kind::Work));
+    assert_eq!(replaced.unwrap(), b"-- proper\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_backup_whose_folder_cannot_be_synced_is_not_a_saved_copy() {
+    use dk::fs::fault::{self, Step};
+    let console = Console::new();
+    let op = console.op(Kind::Work);
+    script::keep(&op, b"-- first\n").unwrap();
+    fault::record();
+    script::keep(&op, b"-- recorded\n").unwrap();
+    let steps = fault::steps();
+    let at = steps
+        .iter()
+        .position(|step| *step == Step::SyncFolder)
+        .expect("a write syncs its folder");
+    fault::fail_at_step(at, fault::EIO);
+    let kept = script::keep(&op, b"-- only durable when synced\n");
+    fault::clear();
+    assert!(
+        kept.is_err(),
+        "a copy whose folder fsync failed is not a backup"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn the_display_io_process_writes_and_unlinks_the_definition() {
+    let root = Scratch::ayaneo3();
+    let config = root.0.join("home/deck/.config");
+    let exe = std::env::current_exe()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    let uid = nix::unistd::geteuid().as_raw().to_string();
+    let gid = nix::unistd::getegid().as_raw().to_string();
+    let argv = |what: &str| {
+        [
+            exe.clone(),
+            "display-io".to_owned(),
+            what.to_owned(),
+            uid.clone(),
+            gid.clone(),
+            config.to_str().unwrap().to_owned(),
+            script::NAME.to_owned(),
+        ]
+    };
+    let data = b"-- written by display-io\n";
+    assert_eq!(as_root(&argv("write"), data).unwrap().returncode, 0);
+    let target = root.0.join(SCRIPT);
+    assert_eq!(std::fs::read(&target).unwrap(), data);
+    assert_eq!(as_root(&argv("unlink"), b"").unwrap().returncode, 0);
+    assert!(!target.exists());
+    assert_eq!(as_root(&argv("unlink"), b"").unwrap().returncode, 2);
+}
+
+#[cfg(unix)]
+fn helper_with_timeout(args: &[String], data: &[u8], limit: Duration) -> Option<i32> {
+    use std::io::Write;
+    use std::process::Stdio;
+    let mut test = std::process::Command::new(std::env::current_exe().unwrap());
+    test.args([
+        "--exact",
+        "display::tests::the_helper_alone",
+        "--ignored",
+        "--nocapture",
+    ]);
+    test.env("DISPLAY_IO", args.join("\n"));
+    let mut child = test
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(data).unwrap();
+    let start = std::time::Instant::now();
+    loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            return Some(status.code().unwrap_or(-1));
+        }
+        if start.elapsed() > limit {
+            let _ = child.kill();
+            let _ = child.wait();
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_fifo_in_place_of_the_scripts_folder_is_refused_without_waiting() {
+    use nix::sys::stat::Mode;
+    let root = Scratch::ayaneo3();
+    let config = root.0.join("home/deck/.config");
+    std::fs::create_dir_all(config.join("gamescope")).unwrap();
+    nix::unistd::mkfifo(
+        &config.join("gamescope/scripts"),
+        Mode::from_bits_truncate(0o600),
+    )
+    .unwrap();
+    let args = [
+        "write".to_owned(),
+        nix::unistd::geteuid().as_raw().to_string(),
+        nix::unistd::getegid().as_raw().to_string(),
+        config.to_str().unwrap().to_owned(),
+        script::NAME.to_owned(),
+    ];
+    let code = helper_with_timeout(&args, b"lua", Duration::from_secs(5));
+    assert_eq!(code, Some(1), "a FIFO is not the scripts folder");
+}
+
+#[cfg(unix)]
+#[test]
+fn root_is_asked_to_check_files_belong_to_the_user() {
+    use std::process::{Command, Stdio};
+    let exe = std::env::current_exe().unwrap();
+    let args = [
+        "display::tests::owners_root_changes_files_only_as_their_user",
+        "--exact",
+        "--ignored",
+        "--nocapture",
+    ];
+    let status = if nix::unistd::geteuid().is_root() {
+        Command::new(&exe).args(args).status().unwrap()
+    } else {
+        // The hosted CI runner allows sudo without a password; elsewhere do not prompt for one.
+        let sudo = Command::new("sudo")
+            .args(["-n", "true"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+        if !sudo.is_ok_and(|status| status.success()) {
+            return;
+        }
+        Command::new("sudo")
+            .arg("-n")
+            .arg(&exe)
+            .args(args)
+            .status()
+            .unwrap()
+    };
+    assert!(
+        status.success(),
+        "as root the helper must give files to the user and refuse uid 0"
+    );
+}
+
 /// The helper in a process of its own, as root starts it.
 #[cfg(unix)]
 fn as_root(argv: &[String], data: &[u8]) -> Result<dk::process::Output, Error> {
