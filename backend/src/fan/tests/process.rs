@@ -604,7 +604,15 @@ fn a_session_keeps_its_pace() {
     assert!(at(&later) - at(&first) > 1.999, "{first} {later}");
     assert_eq!(later["stop_verified"], false); // it stands still by the firmware's will
     // with one the fan and the report each half a second, the receipt each two
+    let receipt = || bench.json("last.json");
+    let before = receipt()["monotonic"].as_f64().unwrap();
+    assert!(until(4.0, || receipt()["monotonic"].as_f64() > Some(before)));
+    // half-way between two receipts: the one written at the command is then less than two
+    // seconds before the next periodic one, so collecting it would break the pace below
+    sleep(1.0);
     client.configure(true, &CURVE).unwrap();
+    // the command writes one receipt at once; it is not one of the two-second receipts
+    let written = receipt()["monotonic"].as_f64().unwrap();
     while channel.receive().is_ok() {}
     let (began, looks) = (monotonic(), bench.looks());
     let (mut reports, mut receipts, mut pulses) = (0, vec![], vec![]);
@@ -613,8 +621,8 @@ fn a_session_keeps_its_pace() {
         while channel.receive().is_ok() {
             reports += 1;
         }
-        let at = bench.json("last.json")["monotonic"].as_f64();
-        if let Some(at) = at.filter(|at| receipts.last() != Some(at)) {
+        let at = receipt()["monotonic"].as_f64();
+        if let Some(at) = at.filter(|at| *at > written && receipts.last() != Some(at)) {
             receipts.push(at);
         }
         let pulse = bench.json(&format!("{session}/pulse.json"))["monotonic"].as_f64();
