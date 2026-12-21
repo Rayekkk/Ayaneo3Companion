@@ -5,9 +5,11 @@
 //! AYANEO 3 does. No RyzenAdj is downloaded or run.
 
 mod applying;
+mod control;
 mod cpu;
 mod helper;
 mod keeping;
+mod loops;
 mod profiles;
 mod random;
 
