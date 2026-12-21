@@ -17,13 +17,22 @@ All notable changes to AYANEO 3 Companion, newest first.
 - All parts start at once, so the panel is ready within moments also without a network.
 - The plugin is now released under GPL-3.0-or-later with additional terms.
 
+**Controller**
+- A healthy controller is asked for its state every 5 seconds instead of twice a second; a new device node, a held
+  arrow key, a wake or a switch asks at once.
+
 **Fan Control**
-- A fan that started again after a stop keeps running for at least a minute, instead of switching on and off.
+- A fan that started again after a stop keeps running for at least a minute and stops only 5 °C below where it
+  started, instead of switching on and off.
 
 **TDP**
 - A download of `ryzenadj` that failed is tried again by itself.
 
 ### 🐛 Fixed
+
+**Settings**
+- A damaged settings file stops only the modules that use it: a damaged fan settings file still shows the live fan
+  readings, and only saving a curve or turning Fan Control on waits.
 
 **Controller**
 - Updating the plugin no longer rewrites LC1 and RC1 when **Fix key binding** was never used.
@@ -32,17 +41,42 @@ All notable changes to AYANEO 3 Companion, newest first.
 - **Reset Magic Modules** also works right after an eject.
 - A TM press no longer shows Steam a second controller while **TM Guard** switches back, and the controller works
   again after about five seconds instead of nine: the controller loses its power only when the D-pad was held.
-- Ejecting or resetting modules keeps the controller's own lighting when you never chose one.
+- Ejecting modules, resetting them or fixing the key binding keeps the controller's own lighting when you never chose
+  one; if the controller does not report its lighting, the action is refused.
+- A lighting color changed while a module resets is kept instead of being overwritten when the reset finishes.
 
 **TDP**
-- A limit the firmware lowers some seconds after a charger change or a wake is corrected at once
-  where `ryzenadj --info` works.
+- A limit the firmware lowers some seconds after a charger change or a wake is corrected at once where
+  `ryzenadj --info` works: every check reads the limits anew instead of reusing a reading from up to 15 seconds ago.
+- A change refused before anything was written (for example without the `ryzenadj` helper) gives only the reason
+  instead of also reporting a failed rollback.
+- Editing the charger settings shows the charger's preset, note and Custom limits instead of the battery's; each
+  power source keeps its own selection.
+- A failed preset no longer discards an unsaved Custom draft; it is dropped only once a preset really replaces it.
+- Turning **Separate boost limits** off shows the saved limits instead of an unsaved Custom draft.
+- Deleting a game profile is disabled while the `ryzenadj` helper is unavailable, with the reason shown.
+- TDP presets, **Apply**, **Separate boost limits** and profile deletion are disabled while a CPU Boost or energy
+  preference change is still being saved.
+
+**Fan Control**
+- Releasing a fan that an earlier session or tool left in manual mode is now finished even if the release fails
+  half-way, so the fan cannot stay at a fixed speed.
+- Fan Control is blocked only by a fan controller that is actually running, not by a program that merely mentions one
+  in its arguments, such as a log viewer or `systemctl status`; `python -m hhd` is now recognised too.
+- Turning **Assign curves to TDP presets** off discards unsaved drafts of the preset curves; only the global curve's
+  draft is kept.
+
+**Display**
+- Restarting Gaming Mode or changing the EDID now requires AYANEO 3 and a known Gaming Mode user; otherwise it is
+  refused.
 
 **Battery**
 - Uninstalling turns **Bypass charging** off also when the driver it needs was not loaded yet.
 
 **Audio**
 - Loading the speaker tuning in the background never cuts the sound of a game.
+- After calibration the normal speaker firmware is loaded again until both amplifiers report it, even while sound
+  plays, so they cannot stay on the calibration firmware, which does not protect them.
 - A calibration that was saved is no longer reported as failed when only the cleanup after it failed.
 
 **Panel**
