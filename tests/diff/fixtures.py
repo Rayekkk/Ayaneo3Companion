@@ -14,7 +14,8 @@ import json
 from pathlib import Path
 
 OUT = Path(__file__).resolve().parent / "fixture"
-IGNORE = [r"drl-diff-\d+", r"\.corrupt-\d+", r"\d{4}-\d\d-\d\dT[\d:.+Z-]+"]
+IGNORE = [r"drl-diff-\d+", r"\.corrupt-\d{8}T\d{6}Z-[0-9a-f]{6}", r"\.corrupt-\d+",
+          r"\d{4}-\d\d-\d\dT[\d:.+Z-]+"]
 MOUNTS = {"/sys/class": "class", "/sys/kernel": "kernel", "/sys/module": "module", "/run": "run",
           "/sys/devices/system/cpu": "cpu"}
 

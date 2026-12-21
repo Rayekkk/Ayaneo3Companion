@@ -52,14 +52,60 @@ Each with the test that fails on its behaviour, or the case that shows it.
 
 ## Differences that are intended
 
-- `reset_settings` and `reset_tdp_settings` are new, and `is_ready` says `settings_lost`. `get_state` has no `controller_owned`, `controller_seeded` and `modules_detached`, which only the
-  backend used, and all other fields also while it starts.
+- The backend reports version `2.0.0` (`get_version`, `get_state` and the state every change returns). `reset_settings`
+  and `reset_tdp_settings` are new, and `is_ready` says `settings_lost`. `get_state` has no `controller_owned`,
+  `controller_seeded` and `modules_detached`, which only the backend used; 1.5.0 also left all the other fields out
+  while it starts. `controller_error` is always there, `""` too when the controller was not probed as in
+  `damaged-settings`; 1.5.0 left it out on that path.
+- `get_version.home` is a difference of the test environment, not of the plugin: 1.5.0 returned Decky's
+  `DECKY_USER_HOME`, which `diff.py` sets to the sandbox home (`/tmp/.../home`), while Rust reads the home of the
+  `DECKY_USER` account from the system account database (`/home/rayek` in WSL). On the console both are `/home/deck`.
 - A fan that started again after a stop runs for 60 s at least and stops only 5 °C lower (`a_restarted_fan_stops_late`).
 - A healthy controller is asked for its state every 5 s instead of twice a second; a new device node, an arrow key held, a
   wake or a switch asks at once (`a_healthy_controller_is_asked_once_*`).
 - A failed download of RyzenAdj is tried again by itself.
-- Answers of TDP changes have no `stdout`, and `returncode` only after a write that failed; the panel reads neither.
-- What is no number is "Expected a number", not Python's text; the texts of damaged JSON are those of the Rust parser.
-- Another console refuses fan changes with the same text as all others.
-- `fan_settings.json` has its keys in another order.
-- The runtime folder has `drl-plugin/`, the lock of the backend's runtime.
+- Answers of TDP changes have no `stdout`; `returncode` is there only when the apply failed, and `cpu_power_errors` only
+  where CPU Boost/EPP results are reported (not on a refusal before the write, as `apply_tdp` without the helper); the
+  panel reads neither `stdout` nor `returncode`.
+- What is no number is "Expected a number" (`set_vibration_gain("loud")` in `bad-calls`), not Python's text; the texts
+  of damaged JSON (`settings_error`, the fan's `error` and `set_tm_guard` in `damaged-settings`) are those of the Rust
+  parser.
+- Another console refuses fan changes with the same text as all others (case `unsupported-console`).
+- `fan_settings.json` and its `.last-good` copy have the keys in another order (`fan-curve-saves`); the values are the
+  same.
+- Runtime files. 1.5.0 had neither `/run/drl-plugin/` nor the udev rule folder of TM Guard.
+  - `/run/drl-plugin/` (0700) with `Ayaneo3Companion.lock` (0600): the shared lock of the Rust runtime, one backend of
+    the plugin at a time.
+  - `/run/udev/` and `/run/udev/rules.d/` (0755): where the temporary udev rule of TM Guard
+    (`72-ayaneo3companion-tm.rules`, 0644) is written. It hides the TM-mode gamepad from Steam, and the internal one
+    while InputPlumber runs, and is removed at unload, so only the folders remain in the snapshot. Where the rule is
+    never written the folders stay absent too: TM Guard off (`update-from-1-5`), shared settings lost so the
+    controller does not start (`damaged-settings`), or another console (`unsupported-console`).
+  - `/run/ayaneo3companion-fan/` (0700) with `ec.lock` (0600, serialises every writer of the EC) and `owner.lock`
+    (0600, held by the one fan session or its backup): 1.5.0 has them too, but Rust creates them in `damaged-settings`
+    (it still reads the fan there, see below) and `ec.lock` in `no-ec-no-fan` (opened before the missing fan hwmon is
+    noticed), where 1.5.0 did not get that far.
+- `damaged-settings` (approved): a damaged `fan_settings.json` no longer disables the fan reading. `fan_get_state` still
+  reports the hardware: `supported: true`, valid readings (1200 rpm, k10temp 45 °C, amdgpu 47 °C, `apu_temperature`
+  47.0), `ownership` not blocked with state `firmware_auto`, and `error` naming the broken store with
+  `needs_curve_review: true`; only saving a curve or enabling waits. TDP and the CPU power controls wait while
+  `tdp_settings.json` is lost: `is_ready` is `ready: false`, `settings_lost: true`, with the
+  `TDP settings recovery failed; saved power controls were left untouched.` error and the store's text (empty
+  `tdp_settings.json`, no last-good copy); `get_settings` and `get_game_profile` answer `ok: false` with that error,
+  and `get_cpu_power_controls` answers `ok: false`, `available: false`, `error: "CPU power controls unavailable"`, with
+  unavailable CPU Boost/EPP fields (null values, empty `profiles`). The kept copies are named
+  `<file>.corrupt-<YYYYMMDDTHHMMSSZ>-<6 hex>`; `IGNORE` in `fixtures.py` scrubs that time and random token so the
+  identical bytes and modes of both sides compare as one file.
+- `charge-bypass-kernel`: the state returned by `set_charge_bypass` is fresh: `module_eject_supported` and
+  `module_reset_supported` are false, as the fixture has no controller HID interface. 1.5.0 built that answer from its
+  cached snapshot, which still said true; the following `get_state` already agreed.
+- `no-ec-no-fan`: without an EC the backend runs `modprobe ec_sys write_support=1` three times instead of twice; each
+  module that needs the EC makes its own idempotent attempt. The effect is the same.
+- `tdp-without-the-helper`: without the verified helper a TDP write is refused before asking PowerStation who owns the
+  limits, so the case runs three pairs fewer of `busctl`/`systemctl` questions than 1.5.0; the refusal is the same
+  `verified ryzenadj is unavailable`.
+- `while-starting`: Rust has already initialized at the first call (`initializing: false`, full state with version
+  2.0.0), accepts `set_charge_bypass` and writes `settings.json`, its `.last-good`, and EC register 0x1E = 0x55. 1.5.0
+  still answered `initializing: true` with only `initializing`, controller defaults, the two module placeholders and
+  `settings_error`, refused with `Plugin is still starting; try again shortly` and wrote nothing (the fixed startup
+  delay above).
