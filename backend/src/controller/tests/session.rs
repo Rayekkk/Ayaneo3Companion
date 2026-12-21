@@ -4,11 +4,14 @@
 use super::*;
 use crate::controller::session::{Desk, State};
 
+type Rumble = Box<dyn Fn(&Path) -> bool + Send + Sync>;
+type Reset = Box<dyn Fn(&Path) -> io::Result<()> + Send + Sync>;
+
 /// A device wrapper whose answers for the reset and the gamepad can be scripted.
 struct Custom {
     inner: Fakes,
-    rumble: Box<dyn Fn(&Path) -> bool + Send + Sync>,
-    reset: Box<dyn Fn(&Path) -> io::Result<()> + Send + Sync>,
+    rumble: Rumble,
+    reset: Reset,
 }
 
 impl Devices for Custom {
