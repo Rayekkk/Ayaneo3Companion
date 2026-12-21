@@ -309,8 +309,8 @@ impl Config {
             names.find(|(_, v)| *v == value).copied().unwrap_or(default)
         };
         let [mode, r, g, b] = look.leds[0];
-        let (h, s, v) = to_hsv([r, g, b].map(|c| f64::from(c) / 255.0));
-        let color = to_rgb((h - HUE_SHIFT).rem_euclid(1.0), s, v);
+        let (h, s, v) = rgb_to_hsv([r, g, b].map(|c| f64::from(c) / 255.0));
+        let color = hsv_to_rgb((h - HUE_SHIFT).rem_euclid(1.0), s, v);
         Self {
             vibration: find(&VIBRATION, look.vibration >> 4, VIBRATION[3]),
             ff_gain,
@@ -337,9 +337,9 @@ impl Config {
         let [r, g, b] = match self.rgb_mode.0 {
             "off" => [0; 3],
             _ => {
-                let (h, s, v) = to_hsv(self.color.map(|c| f64::from(c) / 255.0));
+                let (h, s, v) = rgb_to_hsv(self.color.map(|c| f64::from(c) / 255.0));
                 let v = v.min(f64::from(self.brightness) / 100.0);
-                to_rgb((h + HUE_SHIFT).rem_euclid(1.0), s, v).map(byte)
+                hsv_to_rgb((h + HUE_SHIFT).rem_euclid(1.0), s, v).map(byte)
             }
         };
         Look {
@@ -363,8 +363,8 @@ fn byte(part: f64) -> u8 {
     (part * 255.0).round_ties_even() as u8
 }
 
-/// Python's `colorsys.rgb_to_hsv`, for the same bytes as 1.5.0.
-fn to_hsv([r, g, b]: [f64; 3]) -> (f64, f64, f64) {
+/// RGB (each channel 0..1) to hue, saturation and value (0..1).
+fn rgb_to_hsv([r, g, b]: [f64; 3]) -> (f64, f64, f64) {
     let (max, min) = (r.max(g).max(b), r.min(g).min(b));
     if max == min {
         return (0.0, 0.0, max);
@@ -379,8 +379,8 @@ fn to_hsv([r, g, b]: [f64; 3]) -> (f64, f64, f64) {
     ((h / 6.0).rem_euclid(1.0), range / max, max)
 }
 
-/// Python's `colorsys.hsv_to_rgb`.
-fn to_rgb(h: f64, s: f64, v: f64) -> [f64; 3] {
+/// Hue (0..1), saturation (0..1) and value (0..1) to RGB (each channel 0..1).
+fn hsv_to_rgb(h: f64, s: f64, v: f64) -> [f64; 3] {
     if s == 0.0 {
         return [v; 3];
     }

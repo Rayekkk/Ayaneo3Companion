@@ -50,7 +50,11 @@ impl Updates {
                 None,
             )),
             "perform_update" => {
-                let version = args.first().map(dk::py::str_of).unwrap_or_default();
+                let version = args
+                    .first()
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned();
                 Ok(self.updater.download(&version).await)
             }
             _ => Err(not_implemented(rpc)),

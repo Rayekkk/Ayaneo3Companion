@@ -7,7 +7,6 @@ use std::collections::HashSet;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use dk::json::py_repr;
 use dk::{Error, Value, json};
 
 use super::io::Io;
@@ -134,7 +133,7 @@ impl Boost {
         let files = read_all(io, files).and_then(|files| {
             let odd = files.iter().find(|(_, text)| boost_of(text).is_none());
             match odd {
-                Some((_, text)) => Err(format!("unexpected CPU Boost value {}", py_repr(text))),
+                Some((_, text)) => Err(format!("unexpected CPU Boost value {text:?}")),
                 None => Ok(files),
             }
         });
@@ -213,7 +212,7 @@ fn offered(root: &Root, io: &dyn Io, path: &Path) -> Result<Vec<String>, String>
     let odd =
         |name: &&String| *name != "custom" && (!epp_valid(name) || epp_number(name).is_some());
     match names.iter().find(odd) {
-        Some(odd) => Err(format!("invalid EPP preference {}", py_repr(odd))),
+        Some(odd) => Err(format!("invalid EPP preference {odd:?}")),
         None if names.is_empty() => Err("empty EPP preference list".into()),
         None => Ok(names),
     }
