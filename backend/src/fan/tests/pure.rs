@@ -543,12 +543,36 @@ fn one_at_a_time_and_not_for_ever() {
     let other = lock(&scratch);
     other.lock().unwrap();
     let text = "Fan transaction ownership timeout.";
+    let began = std::time::Instant::now();
     fails(fan.transaction(Ec::status), "TimeoutError", text);
+    assert!(began.elapsed() >= std::time::Duration::from_millis(300));
     other.unlock().unwrap();
     // an error inside frees it too
     let failed = fan.transaction(|_| Err::<(), _>(fault("x")));
     assert!(failed.is_err());
     other.try_lock().unwrap();
+}
+
+/// A lock held for less than the wait budget is waited for, not refused.
+#[test]
+fn a_briefly_held_lock_is_waited_for() {
+    let (scratch, device, mut fan) = device();
+    let other = lock(&scratch);
+    let (locked_tx, locked_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    let holder = std::thread::spawn(move || {
+        other.lock().unwrap();
+        locked_tx.send(()).unwrap();
+        release_rx.recv().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        other.unlock().unwrap();
+    });
+    locked_rx.recv().unwrap(); // the other holder has the lock before asking
+    release_tx.send(()).unwrap();
+    let result = fan.transaction(|ec| ec.set_target(37, &|| false));
+    holder.join().unwrap();
+    result.unwrap();
+    assert_eq!(device.writes(), ["pwm1_enable=1", "pwm1=95"]);
 }
 
 #[test]
