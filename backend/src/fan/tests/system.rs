@@ -8,7 +8,6 @@ use std::os::fd::AsRawFd;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
-use std::process::Command;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -17,7 +16,6 @@ use nix::sys::socket::{ControlMessage, MsgFlags, sendmsg};
 
 use super::bench::{Bench, until};
 use crate::core::Clock;
-use crate::core::testing::{Scratch, alone};
 use crate::fan::backup::independent_hard_max;
 use crate::fan::client::{accepted, recovered};
 use crate::fan::guardian::{check_awake, stop_release};
@@ -470,52 +468,14 @@ fn a_device_unplugged_while_they_are_listed_is_worth_another_try() {
 /// A sensor read that takes longer than a sample period is stale, not a reading.
 #[test]
 fn a_slow_sensor_read_is_not_a_reading() {
-    const SHIM: &str = r#"#define _GNU_SOURCE
-#include <dlfcn.h>
-#include <stddef.h>
-#include <sys/types.h>
-#include <unistd.h>
-typedef ssize_t (*pread_fn)(int, void *, size_t, off_t);
-ssize_t pread64(int fd, void *buf, size_t count, off_t offset) {
-    static pread_fn real;
-    if (!real) real = (pread_fn)dlsym(RTLD_NEXT, "pread64");
-    usleep(300000);
-    return real(fd, buf, count, offset);
-}
-"#;
-    let scratch = Scratch::new();
-    let source = scratch.0.join("slow-pread.c");
-    let library = scratch.0.join("slow-pread.so");
-    std::fs::write(&source, SHIM).unwrap();
-    let built = Command::new("cc")
-        .args(["-shared", "-fPIC", "-o"])
-        .arg(&library)
-        .arg(&source)
-        .arg("-ldl")
-        .output()
-        .unwrap();
-    assert!(
-        built.status.success(),
-        "{}",
-        String::from_utf8_lossy(&built.stderr)
-    );
-    let done = alone("fan::tests::system::a_slow_sensor_read_alone")
-        .env("LD_PRELOAD", &library)
-        .output()
-        .unwrap();
-    let output = String::from_utf8_lossy(&done.stdout);
-    let errors = String::from_utf8_lossy(&done.stderr);
-    assert!(done.status.success(), "{output} {errors}");
-}
-
-#[test]
-#[ignore = "started by a_slow_sensor_read_is_not_a_reading"]
-fn a_slow_sensor_read_alone() {
     let bench = Bench::new();
     let mut sensors = Sensors::open(&bench.root()).unwrap();
+    crate::fan::system::delay_next_sensor_read(Duration::from_millis(300));
     let text = "Stale/slow APU temperature acquisition.";
     fails(sensors.read(), "Retry", text);
     assert_eq!(sensors.last["code"], "sensor_acquisition_timeout");
+    // The slow read was for this one look only.
+    sensors.read().unwrap();
 }
 
 #[test]

@@ -188,6 +188,25 @@ impl Temperatures {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// A slow device for the next sensor read on this thread only, so other tests are not delayed.
+    static SLOW_SENSOR_READ: std::cell::Cell<Option<Duration>> = const { std::cell::Cell::new(None) };
+}
+
+/// Test seam: the next sensor read on this thread takes `delay` longer.
+#[cfg(test)]
+pub(crate) fn delay_next_sensor_read(delay: Duration) {
+    SLOW_SENSOR_READ.with(|slot| slot.set(Some(delay)));
+}
+
+#[cfg(test)]
+fn slow_sensor_read() {
+    if let Some(delay) = SLOW_SENSOR_READ.with(|slot| slot.take()) {
+        std::thread::sleep(delay);
+    }
+}
+
 impl Sensors {
     /// A device that goes away while they are listed (a graphics card being unplugged) is worth another try.
     pub fn open(root: &Root) -> Result<Self, Error> {
@@ -236,6 +255,8 @@ impl Sensors {
         self.last = Map::new();
         self.note("sensor_started_at", json!(began));
         let values = self.read_all();
+        #[cfg(test)]
+        slow_sensor_read();
         let finished = monotonic();
         self.note("sensor_finished_at", json!(finished));
         self.note("acquisition_ms", json!((finished - began) * 1000.0));
