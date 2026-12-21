@@ -18,6 +18,9 @@ const STATUS: &str = "proc/asound/card1/pcm0p/sub0/status";
 const OFF_L: &str = "name=L0 DSP1 Firmware Load off";
 const OFF_R: &str = "name=R0 DSP1 Firmware Load off";
 const START: &str = "--user start pipewire.socket";
+const BUSY: &str = "audio is currently playing; stop playback and try again";
+const CONTROLS: &str = "name='L0 DSP1 Firmware Load'\nname='R0 DSP1 Firmware Load'\n";
+const COEFFICIENTS: [&str; 3] = [".bin.zst", ".bin.xz", ".bin"];
 
 /// What happens when a command line has a text in it.
 enum Does {
@@ -38,6 +41,12 @@ struct Sim {
     measured: [u32; 2],
     /// Whether the silence of the measurement plays.
     aplay: bool,
+    /// What `amixer -c N controls` answers for these cards; any other card fails.
+    controls: Vec<(u32, i32, &'static str)>,
+    /// How long after a suspended sink closes the card its status says closed; `None`: at once.
+    close_after_suspend: Option<Duration>,
+    /// The same after SIGKILL.
+    close_after_kill: Option<Duration>,
 }
 
 impl Sim {
@@ -67,9 +76,15 @@ impl Sim {
         let last = argv.last().unwrap().as_str();
         match &argv[0][..] {
             "amixer" if last == "controls" => {
-                let here = line.contains("-c 1 ");
-                let text = "name='L0 DSP1 Firmware Load'\nname='R0 DSP1 Firmware Load'\n";
-                ended(i32::from(!here), if here { text } else { "" })
+                let card = argv
+                    .iter()
+                    .position(|arg| arg == "-c")
+                    .and_then(|at| argv.get(at + 1))
+                    .and_then(|card| card.parse::<u32>().ok());
+                match card.and_then(|card| self.controls.iter().find(|(c, _, _)| *c == card)) {
+                    Some((_, code, text)) => ended(*code, text),
+                    None => ended(1, ""),
+                }
             }
             "amixer" if line.contains("cset") => {
                 match line.contains("Firmware Load") {
@@ -98,7 +113,20 @@ impl Sim {
                 assert!(line.contains("-u deck -- /usr/bin/env XDG_RUNTIME_DIR=/run/user/"));
                 let closes = line.contains("suspend-sink speakers 1") && !self.stubborn;
                 if closes || line.contains("SIGKILL") {
-                    self.play(false);
+                    let delay = match line.contains("SIGKILL") {
+                        true => self.close_after_kill,
+                        false => self.close_after_suspend,
+                    };
+                    match delay {
+                        Some(delay) => {
+                            let status = self.status.clone();
+                            tokio::spawn(async move {
+                                tokio::time::sleep(delay).await;
+                                std::fs::write(status, "closed\n").unwrap();
+                            });
+                        }
+                        None => self.play(false),
+                    }
                 }
                 let sinks = "55\tspeakers\tPipeWire\ts32le\tRUNNING\n";
                 ended(
@@ -155,6 +183,9 @@ impl Console {
             rules: vec![],
             measured: [11956, 11477],
             aplay: false,
+            controls: vec![(1, 0, CONTROLS)],
+            close_after_suspend: None,
+            close_after_kill: None,
         }));
         let mut env = env(&root);
         let answers = sim.clone();
@@ -637,6 +668,317 @@ fn one_change_of_the_amplifiers_runs_at_a_time_and_a_stop_waits_for_it() {
     });
 }
 
+/// The tuning that failed is not loaded, so measuring the speakers is not offered either.
+#[test]
+fn a_tuning_that_fails_does_not_offer_calibration() {
+    run(async {
+        let console = Console::new();
+        console.rule("name=R0 DSP1 Firmware Type 0", 1, Does::Fails);
+        let error = console
+            .call("set_audio_fix", &[json!(true)])
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error.message(),
+            "could not select firmware for R0 audio DSP"
+        );
+        assert_eq!(console.audio.state()["audio_calibration_available"], false);
+        console.rule("name=R0 DSP1 Firmware Type 0", 1, Does::Fails);
+        let error = console.call("reapply_audio_fix", &[]).await.unwrap_err();
+        assert_eq!(
+            error.message(),
+            "could not select firmware for R0 audio DSP"
+        );
+        assert_eq!(console.audio.state()["audio_calibration_available"], false);
+    });
+}
+
+#[test]
+fn only_the_card_with_both_amplifier_controls_is_used() {
+    run(async {
+        let console = Console::new();
+        let (op, _stop) = console.op(Kind::Work);
+        let foreign = "name='Master'\nname='PCM'\n";
+        {
+            let mut sim = console.sim.lock().unwrap();
+            sim.controls = vec![(0, 0, foreign), (1, 0, CONTROLS)];
+        }
+        assert_eq!(
+            mixer::card(&op).await,
+            Some(1),
+            "a card without both controls"
+        );
+        {
+            let mut sim = console.sim.lock().unwrap();
+            sim.controls = vec![(0, 1, CONTROLS), (1, 0, CONTROLS)];
+        }
+        assert_eq!(
+            mixer::card(&op).await,
+            Some(1),
+            "a failed command names no card"
+        );
+        {
+            let mut sim = console.sim.lock().unwrap();
+            sim.controls = vec![(2, 0, CONTROLS)];
+        }
+        assert_eq!(mixer::card(&op).await, Some(2));
+        assert_eq!(mixer::known_card(&op).await.unwrap(), 2);
+        console.changes();
+        tuning::apply(&op, Playback::MayStop).await.unwrap();
+        let changes = console.changes();
+        assert!(
+            changes.iter().any(|line| line.contains("-c 2 cset")),
+            "{changes:?}"
+        );
+        assert!(
+            changes.iter().all(|line| !line.contains("-c 1 cset")),
+            "{changes:?}"
+        );
+        {
+            let mut sim = console.sim.lock().unwrap();
+            sim.controls = vec![(0, 0, foreign)];
+        }
+        assert_eq!(mixer::card(&op).await, None);
+        let error = mixer::known_card(&op).await.unwrap_err();
+        assert_eq!(
+            error.message(),
+            "AYANEO CS35L41 audio controls were not found"
+        );
+    });
+}
+
+/// A recording stream is not playback: it must not stop the background tuning.
+#[test]
+fn only_a_playback_stream_makes_the_tuning_wait() {
+    run(async {
+        let console = Console::new();
+        console
+            .root
+            .write("proc/asound/card1/pcm0c/sub0/status", "state: RUNNING\n");
+        let (op, _stop) = console.op(Kind::Work);
+        let warning = tuning::apply(&op, Playback::Keeps).await.unwrap();
+        assert!(warning.is_none());
+        assert_eq!(console.kernel().trim(), tuning::FOLDER);
+        assert_eq!(console.dsps(), [(true, 0); 2]);
+    });
+}
+
+/// After R0 could not be loaded on, the retry has to load R0 again, not L0.
+#[test]
+fn a_failed_load_on_is_retried_on_the_same_amplifier() {
+    run(async {
+        let console = Console::new();
+        console.rule("name=R0 DSP1 Firmware Load on", 1, Does::Fails);
+        let (op, _stop) = console.op(Kind::Work);
+        let amplifiers = mixer::Amplifiers::new(&op, 1, Playback::Keeps);
+        let error = amplifiers
+            .load(mixer::Profile::Protection)
+            .await
+            .unwrap_err();
+        assert_eq!(error.message(), "could not reload R0 audio DSP");
+        assert_eq!(console.dsps(), [(true, 0); 2]);
+    });
+}
+
+/// A sink that closes shortly after it is suspended must be noticed before PipeWire is killed.
+#[test]
+fn a_close_after_suspending_the_sinks_gets_its_short_pause() {
+    run(async {
+        let console = Console::new();
+        console.play(true);
+        {
+            let mut sim = console.sim.lock().unwrap();
+            sim.stubborn = false;
+            sim.close_after_suspend = Some(Duration::from_millis(200));
+        }
+        let (op, _stop) = console.op(Kind::Work);
+        let warning = tuning::apply(&op, Playback::MayStop).await.unwrap();
+        assert!(warning.is_none());
+        let changes = console.changes();
+        assert!(
+            changes
+                .iter()
+                .any(|line| line.contains("suspend-sink speakers 1")),
+            "{changes:?}"
+        );
+        assert!(
+            changes
+                .iter()
+                .any(|line| line.contains("suspend-sink speakers 0")),
+            "{changes:?}"
+        );
+        for service in ["systemctl", "SIGKILL"] {
+            assert!(
+                !changes.iter().any(|line| line.contains(service)),
+                "{changes:?}"
+            );
+        }
+        assert_eq!(console.dsps(), [(true, 0); 2]);
+    });
+}
+
+/// A card that closes a moment after SIGKILL is waited for, not reported busy at once.
+#[test]
+fn the_card_may_still_show_running_for_a_moment_after_it_was_stopped() {
+    run(async {
+        let console = Console::new();
+        console.play(true);
+        console.sim.lock().unwrap().close_after_kill = Some(Duration::from_millis(500));
+        let (op, _stop) = console.op(Kind::Work);
+        let started = tokio::time::Instant::now();
+        let warning = tuning::apply(&op, Playback::MayStop).await.unwrap();
+        assert!(warning.is_none());
+        assert!(
+            started.elapsed() >= Duration::from_millis(500),
+            "{:?}",
+            started.elapsed()
+        );
+        assert_eq!(console.root.read(STATUS).trim(), "closed");
+        assert_eq!(console.dsps(), [(true, 0); 2]);
+    });
+}
+
+/// A card that stays RUNNING is given the full two seconds, then refused.
+#[test]
+fn a_card_that_never_closes_gives_up_after_two_seconds() {
+    run(async {
+        let console = Console::new();
+        console.play(true);
+        console.sim.lock().unwrap().close_after_kill = Some(Duration::from_secs(30));
+        let (op, _stop) = console.op(Kind::Work);
+        let started = tokio::time::Instant::now();
+        let error = tuning::apply(&op, Playback::MayStop).await.unwrap_err();
+        assert_eq!(error.message(), BUSY);
+        assert!(
+            started.elapsed() >= Duration::from_secs(2),
+            "gave up after {:?}",
+            started.elapsed()
+        );
+    });
+}
+
+/// The tuning needs both SteamOS' files and the kernel's extra folder.
+#[test]
+fn the_tuning_needs_both_the_system_files_and_the_kernel_path() {
+    run(async {
+        for missing in ["firmware", "kernel path"] {
+            let console = Console::new();
+            match missing {
+                "firmware" => {
+                    for ending in COEFFICIENTS {
+                        let path = format!("{}{ending}", tuning::SYSTEM);
+                        let _ = std::fs::remove_file(console.at().path(&path));
+                    }
+                }
+                _ => std::fs::remove_file(console.at().path(tuning::KERNEL_PATH)).unwrap(),
+            }
+            let stop = console.start().await;
+            let state = console.after(2).await;
+            assert_eq!(state["audio_fix_supported"], false, "{missing}");
+            assert_eq!(state["audio_fix_error"], "", "{missing}");
+            let changes = console.changes();
+            assert!(changes.is_empty(), "{missing}: {changes:?}");
+            stop.request();
+        }
+    });
+}
+
+/// A copy that differs from SteamOS' file is replaced with the current one.
+#[test]
+fn a_copy_of_the_system_firmware_is_replaced_when_it_differs() {
+    let scratch = Scratch::new();
+    let root = scratch.root();
+    let name = tuning::ALIASES[0];
+    let target = format!("{name}.bin.zst");
+    scratch.write(&format!("{}{}", tuning::SYSTEM, ".bin.zst"), "new");
+    tuning::put(&root, &target, b"old").unwrap();
+    assert_eq!(std::fs::read(tuning::ours(&root, &target)).unwrap(), b"old");
+    assert!(tuning::alias(&root, name, COEFFICIENTS).unwrap());
+    assert_eq!(std::fs::read(tuning::ours(&root, &target)).unwrap(), b"new");
+}
+
+/// An old copy that cannot be removed is an error, not a cleanup that silently succeeded.
+#[test]
+fn an_old_firmware_copy_that_cannot_be_removed_is_an_error() {
+    let scratch = Scratch::new();
+    let root = scratch.root();
+    let name = tuning::ALIASES[0];
+    scratch.write(&format!("{}{}", tuning::SYSTEM, ".bin.zst"), "new");
+    tuning::put(&root, &format!("{name}.bin.zst"), b"new").unwrap();
+    let blocked = tuning::ours(&root, &format!("{name}.bin.xz"));
+    std::fs::create_dir_all(blocked.join("keep")).unwrap();
+    let result = tuning::alias(&root, name, COEFFICIENTS);
+    assert!(
+        result.is_err(),
+        "an old copy that could not be removed was reported as removed"
+    );
+    assert!(blocked.is_dir());
+}
+
+/// `/usr/bin/date` answers something that is not a date: the local time falls back to UTC.
+#[test]
+fn a_date_that_is_not_a_date_falls_back_to_utc() {
+    run(async {
+        let mut console = Console::new();
+        console.env.programs = Programs::fake(|_| ended(0, "garbage-date-output\n"));
+        let (op, _stop) = console.op(Kind::Work);
+        let time = calibration::local_time(&op).await;
+        let like = |(c, like): (u8, u8)| match like {
+            b'0' => c.is_ascii_digit(),
+            _ => c == like,
+        };
+        assert_eq!(time.len(), 19, "{time}");
+        assert!(
+            time.bytes().zip(*b"0000-00-00 00:00:00").all(like),
+            "{time}"
+        );
+        assert_ne!(time, "garbage-date-output");
+    });
+}
+
+/// The kernel and other programs read the firmware files; an old restrictive mode must not survive our write.
+#[cfg(unix)]
+mod permissions {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn a_firmware_copy_is_readable_and_its_new_folder_is_0755() {
+        let scratch = Scratch::new();
+        let root = scratch.root();
+        let name = "permissions.bin";
+        tuning::put(&root, name, b"old").unwrap();
+        let path = tuning::ours(&root, name);
+        std::fs::set_permissions(&path, PermissionsExt::from_mode(0o600)).unwrap();
+        tuning::put(&root, name, b"new").unwrap();
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o644, "{mode:o}");
+    }
+
+    #[test]
+    fn a_firmware_folder_created_under_a_restrictive_umask_is_still_0755() {
+        let done = crate::core::testing::alone("audio::tests::permissions::the_folder_alone")
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&done.stdout);
+        let errors = String::from_utf8_lossy(&done.stderr);
+        assert!(done.status.success(), "{text}: {errors}");
+        assert!(text.contains("folder mode: 755"), "{text}");
+    }
+
+    #[test]
+    #[ignore = "started by the test above"]
+    fn the_folder_alone() {
+        nix::sys::stat::umask(nix::sys::stat::Mode::from_bits_truncate(0o077));
+        let scratch = Scratch::new();
+        let root = scratch.root();
+        tuning::put(&root, "x.bin", b"data").unwrap();
+        let folder = tuning::ours(&root, "x.bin").parent().unwrap().to_path_buf();
+        let mode = std::fs::metadata(&folder).unwrap().permissions().mode() & 0o777;
+        println!("folder mode: {mode:o}");
+    }
+}
+
 // the amplifiers' devices have a colon in their names, which Windows does not allow
 #[cfg(unix)]
 mod recalibration {
@@ -871,6 +1213,59 @@ mod recalibration {
             let error = console.recalibrate().await.unwrap_err();
             assert_eq!(error.message(), NOT_READY);
             assert!(console.changes().is_empty());
+        });
+    }
+
+    /// A load that "succeeded" while the DSP still reports another type is not protection.
+    #[test]
+    fn the_protecting_firmware_is_checked_and_tries_three_times() {
+        run(async {
+            let console = console().await;
+            console.sim.lock().unwrap().measured = [0, 11477];
+            console.rule(
+                "cget iface=CARD,name=R0 DSP1 Firmware Type",
+                1000,
+                Does::Fails,
+            );
+            let (op, _stop) = console.op(Kind::Work);
+            let time = "2026-12-20 11:22:33";
+            let outcome = calibration::calibrate(&op, time, console.audio.coefficients).await;
+            assert!(
+                outcome.unprotected,
+                "protection that could not be confirmed was reported as active"
+            );
+            assert_eq!(
+                outcome.saved.unwrap_err().message(),
+                "speaker calibration did not complete on both channels"
+            );
+            let changes = console.changes();
+            let tries = changes
+                .iter()
+                .filter(|line| line.contains("name=R0 DSP1 Firmware Type 0"))
+                .count();
+            assert_eq!(tries, 3, "{changes:?}");
+            assert_eq!(console.dsps(), [(true, 0); 2]);
+        });
+    }
+
+    /// The download is unverified when it did not come from the checked hash; such bytes must not be kept.
+    #[test]
+    fn coefficients_that_cannot_be_verified_are_never_stored() {
+        run(async {
+            let console = console().await;
+            let file = tuning::ours(&console.at(), &format!("{}.bin", calibration::NAME));
+            std::fs::remove_file(&file).unwrap();
+            let expected = console.audio.coefficients;
+            let (op, _stop) = console.op(Kind::Work);
+            let time = "2026-12-20 11:22:33";
+            let _ = calibration::calibrate(&op, time, expected).await;
+            if let Ok(stored) = std::fs::read(&file) {
+                assert_eq!(
+                    dk::fs::sha256(&stored),
+                    expected,
+                    "unverified calibration coefficients were stored"
+                );
+            }
         });
     }
 }
