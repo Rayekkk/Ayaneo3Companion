@@ -5,9 +5,11 @@
 //! program starts itself again as `fan-guardian` and `fan-backup` ([`worker`]). Time is real here: what is tested are
 //! the limits between processes.
 
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::symlink;
 use std::process::Command;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use dk::{Error, Map, Value, json};
 use nix::sys::signal::{Signal, kill};
@@ -15,6 +17,7 @@ use nix::unistd::Pid;
 
 use super::bench::{AUTOMATIC_RPM, Bench, CURVE, flat, stat, until};
 use crate::core::Root;
+use crate::core::testing::alone;
 use crate::fan::client::{Client, Local};
 use crate::fan::hwmon::{Attributes, fault};
 use crate::fan::policy::{BALANCED, HARD_MAX_C};
@@ -1100,4 +1103,193 @@ fn a_guardian_that_never_ends_is_not_waited_for_without_a_limit() {
     assert!(!client.gone());
     bench.mark("go", "");
     assert!(until(10.0, || client.gone()));
+}
+
+// ---- the pace of the two background processes
+
+/// With a moving but almost expired pulse the backup wakes when the lease runs out, not on a fixed half-second grid,
+/// and it does not spin while the pulse is refreshed.
+#[test]
+fn the_backup_follows_the_lease_it_has_left() {
+    let bench = Bench::new();
+    let client = bench.running();
+    let guardian = pid(&client, "guardian_pid");
+    let backup = pid(&client, "backup_pid");
+    bench.send(guardian, Signal::SIGSTOP).unwrap();
+    let session = client.snapshot()["session"].as_str().unwrap().to_owned();
+    let pulse = bench.run(&format!("{session}/pulse.json"));
+    let temporary = bench.run(&format!("{session}/pulse-test.tmp"));
+    let stop = Arc::new(AtomicBool::new(false));
+    let writer = {
+        let (stop, pulse, temporary) = (stop.clone(), pulse.clone(), temporary.clone());
+        std::thread::spawn(move || {
+            while !stop.load(Ordering::Relaxed) {
+                let value = json!({"monotonic": monotonic() - 2.75, "active": false, "target": 0,
+                    "pad": "x".repeat(1024)});
+                std::fs::write(&temporary, value.to_string()).unwrap();
+                std::fs::rename(&temporary, &pulse).unwrap();
+                sleep(0.005);
+            }
+        })
+    };
+    sleep(0.8); // the backup has read the moving pulse at least once
+    let rchar = || -> u64 {
+        let io = std::fs::read_to_string(format!("/proc/{}/io", backup.as_raw())).unwrap();
+        let line = io
+            .lines()
+            .find_map(|line| line.strip_prefix("rchar:"))
+            .unwrap();
+        line.trim().parse().unwrap()
+    };
+    let length = std::fs::metadata(&pulse).unwrap().len();
+    let before = rchar();
+    sleep(3.0);
+    let looks = (rchar() - before) as f64 / length as f64;
+    stop.store(true, Ordering::Relaxed);
+    writer.join().unwrap();
+    // 2.75 s of the 3 s lease are gone: 0.25 s stays, so the backup looks about every 0.25 s.
+    // A fixed half-second wait gives half as many looks; a zero wait gives thousands.
+    let left = 0.25;
+    let fixed = 0.5;
+    let want = 3.0 / left;
+    assert!(
+        looks > 3.0 / ((left + fixed) / 2.0) && looks < want + 4.0,
+        "{looks} looks in 3 s, want about {want}, not {} or a busy loop",
+        3.0 / fixed
+    );
+    // no more pulses: the stale one expires and the backup frees the fan
+    bench.released(3.0);
+    assert!(until(2.0, || client.gone()));
+}
+
+/// A slow interface is already past the sample period: the guardian samples again at once instead of waiting another
+/// full period after every slow look.
+#[test]
+fn the_guardian_catches_up_after_a_slow_fan_read() {
+    let bench = Arc::new(Bench::new());
+    let client = bench.running();
+    let stop = Arc::new(AtomicBool::new(false));
+    let rearm = {
+        let (stop, bench) = (stop.clone(), bench.clone());
+        std::thread::spawn(move || {
+            while !stop.load(Ordering::Relaxed) {
+                if !bench.marked("hang") {
+                    bench.mark("hang", "0.1");
+                }
+                sleep(0.001);
+            }
+        })
+    };
+    sleep(0.5);
+    let samples = || {
+        for _ in 0..16 {
+            if client.pump().is_err() {
+                break;
+            }
+        }
+        client.snapshot()["samples"].as_i64().unwrap()
+    };
+    let before = samples();
+    let began = monotonic();
+    while monotonic() - began < 7.0 {
+        client.pump().unwrap();
+        sleep(0.02);
+    }
+    let elapsed = monotonic() - began;
+    let gained = samples() - before;
+    stop.store(true, Ordering::Relaxed);
+    rearm.join().unwrap();
+    let _ = std::fs::remove_file(bench.path("test/hang"));
+    // Three fan reads of 0.1 s make a sample take 0.3 s: already more than the 0.25 s period.
+    // Waiting out a fresh period after it makes every sample take 0.55 s, almost half as many.
+    assert!(
+        gained >= 18,
+        "{gained} samples in {elapsed:.2} s; a fixed wait gives about {}",
+        (elapsed / 0.55) as i64
+    );
+    client.close().unwrap();
+}
+
+/// A report that cannot be sent for another reason than a full socket ends the session and gives the fan back.
+#[test]
+fn a_report_that_cannot_be_sent_ends_the_guardian() {
+    let bench = Bench::new();
+    let (ours, its) = Channel::pair().unwrap();
+    let mut program = bench.host().program("fan-guardian", &["0".into()]);
+    let mut guardian = program.stdin(its.0).spawn().unwrap();
+    drop(program);
+    until_packet(&ours, |packet| packet["kind"] == "ready");
+    let command = json!({"op": "configure", "enabled": true, "curve": CURVE, "revision": 1});
+    ours.send(&command).unwrap();
+    until_packet(&ours, |packet| packet["kind"] == "configured");
+    // Nobody will read reports any more: the guardian's next telemetry cannot be delivered.
+    nix::sys::socket::shutdown(ours.0.as_raw_fd(), nix::sys::socket::Shutdown::Read).unwrap();
+    let ended = until(4.0, || guardian.try_wait().unwrap().is_some());
+    if !ended {
+        let _ = guardian.kill();
+        let _ = guardian.wait();
+    }
+    assert!(
+        ended,
+        "the guardian kept running although its reports could not be sent"
+    );
+    assert_eq!(bench.duty(), None);
+    bench.released(2.0);
+}
+
+// ---- the plugin's socket
+
+/// A reset reported before the packets that still wait in the queue still disconnects once the look's limit is hit.
+#[test]
+fn a_reset_before_more_packets_still_disconnects_after_the_queue_limit() {
+    let bench = Bench::new();
+    // One look reads the reset and at most 15 packets: the queue is not drained in it, so only the reset mark can
+    // disconnect the client here. A second look would read the rest and see the plain end of the socket.
+    let packets: String = (0..15)
+        .map(|i| says("telemetry", json!({"samples": i})))
+        .collect();
+    let script = [WAIT, packets.as_str()];
+    let client = scripted(&bench, &script);
+    // The guardian will never read this: its death is then a reset, not a clean end.
+    client.channel().unwrap().send(&json!({})).unwrap();
+    bench.mark("go", "");
+    assert!(until(5.0, || client.gone()));
+    let result = client.pump();
+    let state = client.snapshot();
+    assert!(result.is_err(), "{state:?}");
+    assert!(!client.connected());
+    assert_eq!(state["kind"], "disconnected");
+}
+
+/// A failed read of the guardian's socket is an error, not a quiet end after a drained queue.
+#[test]
+fn a_read_error_of_the_guardian_socket_is_not_a_quiet_end() {
+    let done = alone("fan::tests::process::a_read_error_of_the_guardian_socket_alone")
+        .output()
+        .unwrap();
+    let output = String::from_utf8_lossy(&done.stdout);
+    let errors = String::from_utf8_lossy(&done.stderr);
+    assert!(done.status.success(), "{output} {errors}");
+}
+
+#[test]
+#[ignore = "started by a_read_error_of_the_guardian_socket_is_not_a_quiet_end"]
+fn a_read_error_of_the_guardian_socket_alone() {
+    let bench = Bench::new();
+    let client = scripted(&bench, &[WAIT, UNTIL_THE_END]);
+    let channel = client.channel().unwrap();
+    let fd = channel.0.as_raw_fd();
+    // The socket is gone behind the client's back; a read now fails with EBADF instead of saying EAGAIN.
+    nix::unistd::close(fd).unwrap();
+    let result = client.pump();
+    bench.mark("go", "");
+    let error = result.unwrap_err();
+    assert_eq!(
+        error.errno(),
+        Some(nix::errno::Errno::EBADF as i32),
+        "{error}"
+    );
+    // Forgotten on purpose: their owner must not close the number a second time.
+    std::mem::forget(client);
+    std::mem::forget(channel);
 }

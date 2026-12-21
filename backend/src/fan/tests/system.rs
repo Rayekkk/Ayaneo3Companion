@@ -8,6 +8,7 @@ use std::os::fd::AsRawFd;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
+use std::process::Command;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -16,6 +17,7 @@ use nix::sys::socket::{ControlMessage, MsgFlags, sendmsg};
 
 use super::bench::{Bench, until};
 use crate::core::Clock;
+use crate::core::testing::{Scratch, alone};
 use crate::fan::backup::independent_hard_max;
 use crate::fan::client::{accepted, recovered};
 use crate::fan::guardian::{check_awake, stop_release};
@@ -171,6 +173,23 @@ fn a_fan_controller_is_known_by_what_runs_not_by_what_is_mentioned() {
         ("kworker/0:1", "", false),
     ] {
         assert_eq!(runs_a_fan(comm, cmdline.as_bytes()), expected, "{cmdline}");
+    }
+}
+
+/// Options of the interpreter itself: a shell's `-m`, code after `-c` and long options are not controller names.
+#[test]
+fn interpreter_options_are_not_fan_controllers() {
+    for (comm, cmdline, expected) in [
+        ("bash", "bash\0-m\0-x\0/usr/sbin/fancontrol\0", true),
+        ("bash", "bash\0-c\0fancontrol\0", false),
+        ("python3", "python3\0-c\0hhd\0", false),
+        ("bash", "bash\0--norc\0/usr/sbin/fancontrol\0", true),
+    ] {
+        assert_eq!(
+            runs_a_fan(comm, cmdline.as_bytes()),
+            expected,
+            "{cmdline:?}"
+        );
     }
 }
 
@@ -446,6 +465,57 @@ fn a_device_unplugged_while_they_are_listed_is_worth_another_try() {
     std::fs::create_dir(bench.path(&format!("{HWMON}/hwmon9"))).unwrap();
     let error = Sensors::open(&bench.root()).err().unwrap();
     assert_eq!(error.name(), "Retry", "{error}");
+}
+
+/// A sensor read that takes longer than a sample period is stale, not a reading.
+#[test]
+fn a_slow_sensor_read_is_not_a_reading() {
+    const SHIM: &str = r#"#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <stddef.h>
+#include <sys/types.h>
+#include <unistd.h>
+typedef ssize_t (*pread_fn)(int, void *, size_t, off_t);
+ssize_t pread64(int fd, void *buf, size_t count, off_t offset) {
+    static pread_fn real;
+    if (!real) real = (pread_fn)dlsym(RTLD_NEXT, "pread64");
+    usleep(300000);
+    return real(fd, buf, count, offset);
+}
+"#;
+    let scratch = Scratch::new();
+    let source = scratch.0.join("slow-pread.c");
+    let library = scratch.0.join("slow-pread.so");
+    std::fs::write(&source, SHIM).unwrap();
+    let built = Command::new("cc")
+        .args(["-shared", "-fPIC", "-o"])
+        .arg(&library)
+        .arg(&source)
+        .arg("-ldl")
+        .output()
+        .unwrap();
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    let done = alone("fan::tests::system::a_slow_sensor_read_alone")
+        .env("LD_PRELOAD", &library)
+        .output()
+        .unwrap();
+    let output = String::from_utf8_lossy(&done.stdout);
+    let errors = String::from_utf8_lossy(&done.stderr);
+    assert!(done.status.success(), "{output} {errors}");
+}
+
+#[test]
+#[ignore = "started by a_slow_sensor_read_is_not_a_reading"]
+fn a_slow_sensor_read_alone() {
+    let bench = Bench::new();
+    let mut sensors = Sensors::open(&bench.root()).unwrap();
+    let text = "Stale/slow APU temperature acquisition.";
+    fails(sensors.read(), "Retry", text);
+    assert_eq!(sensors.last["code"], "sensor_acquisition_timeout");
 }
 
 #[test]

@@ -896,6 +896,31 @@ fn someone_elses_fan_is_not_taken_without_asking() {
     });
 }
 
+/// Enabling saved the choice first; when the guardian then fails to start, that saved choice must be off again.
+#[test]
+fn an_enable_that_fails_is_saved_as_off() {
+    run(async {
+        let test = Test::new();
+        test.start().await;
+        test.did();
+        let text = "Sleep is preparing; fan control remains off.";
+        test.fake.world().starts = [Err(pause(text))].into();
+        let error = test.enable().await.unwrap_err();
+        assert_eq!(error.message(), text);
+        let state = test.state().await;
+        assert_eq!(state["settings"]["enabled"], false);
+        assert_eq!(state["error"], text);
+        let saved = test.saved();
+        assert_eq!(saved["enabled"], false, "{saved}");
+        assert_eq!(saved["revision"], 2);
+        // a fresh module reads the saved choice as off and starts no guardian for it
+        let test = Test::over(test.scratch);
+        test.start().await;
+        assert!(!test.did().contains(&"start".to_owned()));
+        assert_eq!(test.state().await["settings"]["enabled"], false);
+    });
+}
+
 #[test]
 fn turning_it_on_while_a_start_is_pending_starts_at_once() {
     run(async {

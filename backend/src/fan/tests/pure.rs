@@ -239,6 +239,58 @@ fn a_restarted_fan_stops_late() {
     assert_eq!(fan.hold(35.0, 10.0).last(), Some(&0));
 }
 
+/// A curve that still asks for a stop must not restart the fan just because it asks for the same zero.
+#[test]
+fn a_stopped_fan_is_not_restarted_by_the_same_demand() {
+    let low: Curve = [
+        [0, 0],
+        [35, 0],
+        [50, 0],
+        [60, 40],
+        [70, 50],
+        [80, 70],
+        [90, 90],
+        [100, 100],
+    ];
+    let high: Curve = [
+        [0, 100],
+        [15, 100],
+        [30, 100],
+        [45, 100],
+        [60, 100],
+        [75, 100],
+        [90, 100],
+        [100, 100],
+    ];
+    // 51 °C starts the fan; the high curve raises it to full speed and it stays there while warm.
+    let mut control = CurveControl::new(0.0, 50.0, &low);
+    assert_eq!(control.target, 0);
+    assert_eq!(control.step(&low, 51.0, 1.0), MIN_PCT);
+    assert_eq!(control.step(&high, 51.0, 1.25), 50);
+    assert_eq!(control.step(&high, 51.0, 1.5), 90);
+    assert_eq!(control.step(&high, 51.0, 1.75), 100);
+    let mut now = 2.0;
+    while now < 63.0 {
+        assert_eq!(control.step(&high, 50.0, now), 100);
+        now += 0.25;
+    }
+    // The curve is lowered while the air is still warm: the fan falls by 5 % every two seconds
+    // until the already restarted fan may stop again.
+    control.retarget(50.0, 63.0);
+    now = 63.25;
+    while now <= 104.0 {
+        let target = control.step(&low, 50.0, now);
+        assert!(target > 0 || now == 104.0, "{now}: {target}");
+        now += 0.25;
+    }
+    assert_eq!(control.target, 0);
+    // Two degrees cooler the curve still asks for 0 %: the stopped fan must stay stopped.
+    for _ in 0..20 {
+        assert_eq!(control.step(&low, 48.0, now), 0, "{now}");
+        now += 0.25;
+    }
+}
+
 #[test]
 fn only_fresh_measurements_are_readings() {
     let sample = json!({"sampled_at": 98.0, "rpm": 1555, "override": 30,
@@ -474,6 +526,16 @@ fn there_is_exactly_one_fan() {
     scratch.write("sys/class/hwmon/hwmon9/name", "ayaneo_ec\n");
     let two = "Ambiguous ayaneo_ec fan interfaces.";
     fails(Hwmon::find(&scratch.root()), "Retry", two);
+}
+
+/// A fan interface that cannot be read is not one that was just unplugged.
+#[test]
+fn an_unreadable_fan_interface_is_not_an_unplugged_one() {
+    let scratch = Scratch::new();
+    scratch.write("sys/class/hwmon/hwmon5/name", "ayaneo_ec\n");
+    std::fs::create_dir_all(scratch.0.join("sys/class/hwmon/hwmon6/name")).unwrap();
+    let text = "The fan interfaces could not be listed.";
+    fails(Hwmon::find(&scratch.root()), "Retry", text);
 }
 
 #[test]
