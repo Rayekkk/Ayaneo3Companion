@@ -59,8 +59,8 @@ type Answer = Box<dyn FnMut(&[String], &[u8]) -> Result<Output, Error> + Send>;
 struct Fake {
     answer: Answer,
     ran: Vec<String>,
-    /// A run whose command line contains this text waits forever; `began` is told when it started.
-    hang: Option<(String, Arc<tokio::sync::Notify>)>,
+    /// A run whose command line contains this text takes so long; `began` is told when it started.
+    slow: Option<(String, Duration, Arc<tokio::sync::Notify>)>,
 }
 
 impl Programs {
@@ -80,17 +80,19 @@ impl Programs {
         #[cfg(test)]
         if let Some(fake) = &self.0 {
             let argv: Vec<String> = argv.iter().map(|arg| arg.to_string()).collect();
-            let hang = {
+            let slow = {
                 let mut fake = fake.lock().unwrap();
                 fake.ran.push(argv.join(" "));
-                fake.hang
-                    .as_ref()
-                    .filter(|(part, _)| argv.iter().any(|arg| arg.contains(part)))
-                    .map(|(_, began)| began.clone())
+                fake.slow
+                    .clone()
+                    .filter(|(part, ..)| argv.iter().any(|arg| arg.contains(part)))
             };
-            if let Some(began) = hang {
+            if let Some((_, takes, began)) = slow {
                 began.notify_one();
-                std::future::pending::<()>().await;
+                tokio::time::sleep(takes.min(limit)).await;
+                if takes > limit {
+                    return Err(Error::new(dk::process::TIMED_OUT, "timed out"));
+                }
             }
             let mut fake = fake.lock().unwrap();
             let output = (fake.answer)(&argv, options.input.as_deref().unwrap_or_default())?;
@@ -143,14 +145,19 @@ impl Programs {
         Self(Some(Arc::new(Mutex::new(Fake {
             answer: Box::new(answer),
             ran: vec![],
-            hang: None,
+            slow: None,
         }))))
     }
 
     /// A run whose command line contains `part` never ends by itself; `began` is told when it started.
     pub fn hang(&self, part: &str, began: Arc<tokio::sync::Notify>) {
+        self.slow(part, Duration::MAX, began);
+    }
+
+    /// The same, but it ends after `takes`.
+    pub fn slow(&self, part: &str, takes: Duration, began: Arc<tokio::sync::Notify>) {
         let fake = self.0.as_ref().expect("a fake");
-        fake.lock().unwrap().hang = Some((part.to_owned(), began));
+        fake.lock().unwrap().slow = Some((part.to_owned(), takes, began));
     }
 
     /// The command lines since the last call.

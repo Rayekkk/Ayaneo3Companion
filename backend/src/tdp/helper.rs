@@ -6,11 +6,13 @@
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use dk::net::Cancel;
 use dk::process::{Options, system_env};
 use dk::{Error, json};
+use tokio::time::Instant;
 
 use super::limits::{Mw, Object};
 use crate::core::{Op, Root};
@@ -22,6 +24,11 @@ pub const BINARY_SHA256: &str = "18a61170efec95d2366355b9dd5c75a961a9e8008d42e34
 pub const CANCELLED: &str = "RyzenAdj download was cancelled";
 const INFO_LIMIT: Duration = Duration::from_secs(3);
 const WRITE_LIMIT: Duration = Duration::from_secs(5);
+/// How long all runs together may take once the plugin is stopping: each answers within milliseconds or hangs, and the
+/// rest has to fit into the time of a stop too.
+const STOPPING: Duration = Duration::from_secs(2);
+/// What each run gets even then, also a write that a stop meets: cut short, it leaves only some of the limits.
+const AT_LEAST: Duration = Duration::from_millis(500);
 /// The rows of `--info` the panel and the drift check use, by their exact names: "PPT LIMIT APU" is another limit.
 const ROWS: [(&str, &str); 6] = [
     ("STAPM LIMIT", "spl_limit"),
@@ -37,6 +44,8 @@ const ROWS: [(&str, &str); 6] = [
 pub struct Helper {
     folder: PathBuf,
     sha256: String,
+    /// When the time of the stop is over.
+    ends: OnceLock<Instant>,
 }
 
 /// What a run said; `code` is -1 when it was ended for taking too long.
@@ -70,6 +79,7 @@ impl Helper {
         Self {
             folder: root.path(FOLDER),
             sha256: sha256.to_owned(),
+            ends: OnceLock::new(),
         }
     }
 
@@ -154,8 +164,20 @@ impl Helper {
         Ok(())
     }
 
-    /// Run it, only as the pinned binary; `None`: it is not that any more.
-    async fn run(&self, op: &Op, args: &[&str], limit: Duration) -> Result<Option<Ran>, Error> {
+    /// What is left of the time of the stop, which begins with the first run that asks.
+    fn left(&self) -> Duration {
+        let ends = *self.ends.get_or_init(|| Instant::now() + STOPPING);
+        ends.saturating_duration_since(Instant::now()).max(AT_LEAST)
+    }
+
+    /// Run it, only as the pinned binary; `None`: it is not that any more. `grace`: what a stop gives it to finish.
+    async fn run(
+        &self,
+        op: &Op,
+        args: &[&str],
+        limit: Duration,
+        grace: Duration,
+    ) -> Result<Option<Ran>, Error> {
         let me = self.clone();
         if !op.blocking(move |_| Ok(me.verified())).await? {
             return Ok(None);
@@ -167,10 +189,20 @@ impl Helper {
             env: Some(system_env(&[("LC_ALL", "C")])),
             ..Options::default()
         };
+        let limit = match op.stopping() {
+            true => limit.min(self.left()),
+            false => limit,
+        };
+        let stopped = async {
+            let error = op.interrupted().await;
+            self.left();
+            tokio::time::sleep(grace).await;
+            error
+        };
         // Dropping the run kills the child (dk::process::run); a stop must not wait for the write limit.
         let result = tokio::select! {
             biased;
-            error = op.interrupted() => return Err(error),
+            error = stopped => return Err(error),
             result = op.env.programs.run(&argv, limit, options) => result,
         };
         match result {
@@ -199,7 +231,9 @@ impl Helper {
 
     /// What `--info` says now; nothing in it where the kernel blocks the SMU's table (SteamOS without `iomem=relaxed`).
     pub async fn info(&self, op: &Op) -> Result<Option<Object>, Error> {
-        let ran = self.run(op, &["--info"], INFO_LIMIT).await?;
+        let ran = self
+            .run(op, &["--info"], INFO_LIMIT, Duration::ZERO)
+            .await?;
         Ok(ran.map(|ran| match ran.code {
             0 => parse(&ran.stdout),
             _ => Object::new(),
@@ -213,8 +247,8 @@ impl Helper {
             format!("--slow-limit={sppt}"),
             format!("--fast-limit={fppt}"),
         ];
-        self.run(op, &args.each_ref().map(String::as_str), WRITE_LIMIT)
-            .await
+        let args = args.each_ref().map(String::as_str);
+        self.run(op, &args, WRITE_LIMIT, AT_LEAST).await
     }
 }
 

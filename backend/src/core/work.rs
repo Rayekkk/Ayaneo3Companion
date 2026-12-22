@@ -218,6 +218,11 @@ impl Op {
         self.kind != Kind::Cleanup && self.stop.requested()
     }
 
+    /// Whether the plugin is stopping, also for a cleanup.
+    pub fn stopping(&self) -> bool {
+        self.stop.requested()
+    }
+
     /// Whether this is giving the hardware back: a stop does not end it.
     pub fn cleanup(&self) -> bool {
         self.kind == Kind::Cleanup

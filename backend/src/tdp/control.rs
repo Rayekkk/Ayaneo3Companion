@@ -420,22 +420,22 @@ impl Control {
         op.check()?;
         let ran = self.helper.write(op, hardware(target, ac)).await;
         self.inner().read = None;
-        Ok(match ran {
-            Ok(Some(ran)) => {
-                self.inner().writes += 1;
-                Applied {
-                    success: ran.code == 0,
-                    error: ran.stderr,
-                    code: ran.code,
-                    cpu_errors: vec![],
-                }
-            }
+        let ran = match ran {
+            Ok(Some(ran)) => Ok(ran),
             Ok(None) => {
                 self.helper_lost(op);
-                Applied::refused(UNAVAILABLE)
+                return Ok(Applied::refused(UNAVAILABLE));
             }
-            Err(error) if error.name() == STOPPED => return Err(error),
-            Err(error) => Applied::refused(shown(&error)), // it did not even start
+            Err(error) if error.name() == STOPPED => Err(error),
+            Err(error) => return Ok(Applied::refused(shown(&error))), // it did not even start
+        };
+        self.inner().writes += 1; // also one that a stop ended: it may have set some
+        let ran = ran?;
+        Ok(Applied {
+            success: ran.code == 0,
+            error: ran.stderr,
+            code: ran.code,
+            cpu_errors: vec![],
         })
     }
 

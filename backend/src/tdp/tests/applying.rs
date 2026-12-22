@@ -312,6 +312,56 @@ fn turning_tdp_off_and_an_uninstall_write_no_limits() {
     });
 }
 
+/// A stop meets a write. One that hangs may have set some of the limits, which are undone; a healthy one is not cut in
+/// the middle. Either way the limits are those that are saved, and within the time of a stop.
+#[test]
+fn a_stop_during_a_write_leaves_the_limits_that_are_saved() {
+    let short = Duration::from_millis(100);
+    for (takes, again) in [
+        (Duration::MAX, Duration::ZERO),
+        (Duration::MAX, Duration::MAX),
+        (short, short),
+    ] {
+        run(async {
+            let bench = Bench::new().with(json!({})).ready().await;
+            let began = Arc::new(tokio::sync::Notify::new());
+            let programs = &bench.env.programs;
+            programs.slow("--stapm-limit=", takes, began.clone());
+            let apply = bench.answer("apply_tdp", new("", [20, 25, 30], ""));
+            let stop = async {
+                began.notified().await;
+                bench.state().smu[0] = 20.0;
+                programs.slow("--stapm-limit=", again, began.clone());
+                let asked = tokio::time::Instant::now();
+                bench.unload().await;
+                bench.uninstall().await.unwrap();
+                asked.elapsed()
+            };
+            let (applied, took) = tokio::join!(apply, stop);
+            assert!(took <= Duration::from_millis(2500), "{took:?}");
+            let saved = mw(&bench.file()["settings"], "").map(|watts| watts as f64);
+            assert_eq!(applied.unwrap_err().name(), crate::core::work::STOPPED);
+            // one that hangs also when it is undone cannot be helped
+            if again != Duration::MAX {
+                assert_eq!(bench.state().smu, saved);
+            }
+            assert_eq!(saved, [25.0, 28.0, 35.0]);
+        });
+    }
+}
+
+/// It wrote nothing, so there is nothing to undo and no limit to check.
+#[test]
+fn a_ryzenadj_that_cannot_be_started_is_told_alone() {
+    run(async {
+        let bench = Bench::new().with(json!({})).ready().await;
+        bench.state().code = None;
+        let error = bench.refusal("apply_tdp", new("", [20, 25, 30], "")).await;
+        assert_eq!(error, "No such file or directory");
+        assert_eq!(bench.state().smu, [25.0, 28.0, 35.0]);
+    });
+}
+
 /// A write that hangs must not hold the module past the stop budget; the uninstall still gives the CPU back.
 #[test]
 fn a_stop_ends_a_hanging_write_and_the_uninstall_still_gives_the_cpu_back() {
