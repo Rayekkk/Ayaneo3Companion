@@ -147,13 +147,13 @@ impl Saved {
         }
     }
 
-    /// Write CPU Boost or EPP (blocking).
+    /// Write CPU Boost or EPP (blocking); `false`: it was so already.
     pub fn write_cpu(
         &self,
         op: &Op,
         field: &str,
         value: &Value,
-    ) -> Result<Result<(), NotWritten>, Error> {
+    ) -> Result<Result<bool, NotWritten>, Error> {
         op.check()?;
         self.capture_baseline(&op.env)?;
         Ok(match field {
@@ -189,7 +189,7 @@ impl Saved {
                 continue;
             }
             match self.write_cpu(op, field, &value) {
-                Ok(Ok(())) => {}
+                Ok(Ok(_)) => {}
                 Ok(Err(not)) => errors.push(format!("{name}: {}", not.error)),
                 Err(error) => errors.push(format!("{name}: {}", shown(&error))),
             }

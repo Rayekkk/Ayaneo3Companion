@@ -154,8 +154,8 @@ impl Boost {
         }
     }
 
-    /// Switch every policy, or none (blocking).
-    pub fn write(op: &Op, io: &dyn Io, on: bool) -> Result<(), NotWritten> {
+    /// Switch every policy, or none (blocking); `false`: all were so already.
+    pub fn write(op: &Op, io: &dyn Io, on: bool) -> Result<bool, NotWritten> {
         op.require("CPU Boost control")
             .map_err(NotWritten::refused)?;
         let now = Self::read(&op.env.root, io);
@@ -297,8 +297,8 @@ impl Epp {
         Some(name.clone())
     }
 
-    /// Set every policy, or none (blocking).
-    pub fn write(op: &Op, io: &dyn Io, value: &str) -> Result<(), NotWritten> {
+    /// Set every policy, or none (blocking); `false`: all were so already.
+    pub fn write(op: &Op, io: &dyn Io, value: &str) -> Result<bool, NotWritten> {
         op.require("EPP control").map_err(NotWritten::refused)?;
         let now = Self::read(&op.env.root, io);
         if !now.available {
@@ -333,6 +333,8 @@ pub struct NotWritten {
     pub error: String,
     /// Nothing of ours is left in any policy.
     pub restored: bool,
+    /// Something was written, also when it was put back.
+    pub wrote: bool,
 }
 
 impl NotWritten {
@@ -343,6 +345,7 @@ impl NotWritten {
                 false => error,
             },
             restored: true,
+            wrote: false,
         }
     }
 
@@ -390,7 +393,7 @@ impl File {
     }
 }
 
-/// Write every file and read it back; when one fails, put back what was written.
+/// Write every file and read it back; when one fails, put back what was written. `false`: nothing had to be written.
 fn transact(
     op: &Op,
     io: &dyn Io,
@@ -398,9 +401,11 @@ fn transact(
     mut files: Vec<File>,
     same: impl Fn(&str, &str) -> Result<bool, String>,
     became: impl Fn(&str, &str) -> Result<String, String>,
-) -> Result<(), NotWritten> {
-    let Err(why) = write_all(io, &mut files, &same, &became) else {
-        return Ok(());
+) -> Result<bool, NotWritten> {
+    let written = write_all(io, &mut files, &same, &became);
+    let wrote = files.iter().any(|file| file.changed);
+    let Err(why) = written else {
+        return Ok(wrote);
     };
     // another program's value is not ours to undo, so it does not count as left behind
     let (mut foreign, mut left) = (vec![], vec![]);
@@ -433,6 +438,7 @@ fn transact(
     Err(NotWritten {
         error: format!("{label} write failed: {why}; {end}"),
         restored,
+        wrote,
     })
 }
 

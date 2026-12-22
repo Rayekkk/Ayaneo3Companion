@@ -455,6 +455,28 @@ fn a_profile_is_turned_on_and_off_where_nothing_sets_limits() {
     }
 }
 
+/// CPU Boost and EPP are already as the profile wants them, so nothing was written and nothing was put back.
+#[test]
+fn a_switch_that_wrote_nothing_is_not_told_as_undone() {
+    run(async {
+        let same = game(json!(false), json!("77"));
+        let saved = json!({"settings": global(), "inactive_game_profiles": {"7": same}});
+        let bench = Bench::new().saved(saved);
+        bench.play("7");
+        let bench = bench.ready().await;
+        std::fs::remove_file(bench.helper_folder().join("ryzenadj")).unwrap();
+        bench.refusal("reapply", json!([])).await; // it is noticed
+        bench.wrote();
+        bench.disk_full(true);
+        let on = json!(["7", true]);
+        let error = bench.refusal("set_game_profile_active", on).await;
+        assert!(error.starts_with("TDP operation failed: "), "{error}");
+        assert!(!error.contains("; "), "{error}");
+        assert_eq!(bench.wrote(), [""; 0]);
+        bench.disk_full(false);
+    });
+}
+
 /// Not knowing who sets the limits, or losing RyzenAdj just now, is a failure and changes no profile.
 #[test]
 fn a_profile_stays_as_it_is_when_the_limits_only_failed() {

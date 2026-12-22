@@ -459,18 +459,24 @@ impl Control {
             Owner::PowerStation => return Ok(vec![]),
             Owner::Unknown(why) => Ok(vec![why.clone()]),
             Owner::Nobody => {
-                self.inner().writes += 1;
                 let saved = self.saved.clone();
                 let write = op.blocking(move |op| {
-                    let mut errors = vec![];
+                    let (mut wrote, mut errors) = (false, vec![]);
                     for (field, value) in wanted {
-                        if let Err(not) = saved.write_cpu(op, field, &value)? {
-                            errors.push(not.error);
+                        match saved.write_cpu(op, field, &value) {
+                            Ok(Ok(did)) => wrote |= did,
+                            Ok(Err(not)) => {
+                                wrote |= not.wrote;
+                                errors.push(not.error);
+                            }
+                            Err(error) => return Ok((wrote, Err(error))),
                         }
                     }
-                    Ok(errors)
+                    Ok((wrote, Ok(errors)))
                 });
-                write.await
+                let (wrote, errors) = write.await?;
+                self.inner().writes += u64::from(wrote);
+                errors
             }
         };
         let event = || {
