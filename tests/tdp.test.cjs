@@ -102,6 +102,23 @@ test('a set_active_app that never answers does not stop later game reports', asy
   assert.deepEqual(reported(), ['111', '222'], 'an answer to the one given up does not end the wait for the next');
   h.unmount();
 });
+test('a late answer about an earlier game does not bring its page back', async () => {
+  const h = mount(); await ready(h);
+  h.defer('set_active_app'); await h.game(111); const late = h.pending('set_active_app');
+  h.advance(20000); await settle(); await h.game(222);
+  assert.ok(field(h.render(), 'Sustained power · 22 W'));
+  h.resolve(late, { ok: true }); await settle(); h.render(); await settle();
+  assert.ok(field(h.render(), 'Sustained power · 22 W'));
+  h.unmount();
+});
+test('the page hears of a game also when the first answer about it was lost', async () => {
+  const h = mount(); await ready(h);
+  h.defer('set_active_app'); await h.game(111);
+  assert.equal(field(h.render(), 'Sustained power · 11 W'), undefined);
+  h.advance(20000); await h.game(111);
+  assert.ok(field(h.render(), 'Sustained power · 11 W'));
+  h.unmount();
+});
 test('capability changes cannot complete an unadopted global read', async () => {
   const retrying = {...caps,helper_retry_available:true};
   const h = mount({game:111,responses:{get_caps:ok(retrying)}}); await ready(h);
