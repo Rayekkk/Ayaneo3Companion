@@ -212,7 +212,7 @@ the official store stay installed, but get no update offers while it is selected
 | LC1/RC1 or the QAM button do nothing | Turn on **Fix key binding**. After a SteamOS update Companion reinstalls it at startup. |
 | The controller changed mode after a TM press | Keep **TM Guard** on; it switches back within a few seconds. |
 | "Could not leave TM mode; press TM until the light is white" | TM Guard stopped after three attempts. Press TM until the light is white. |
-| An arrow key stays pressed after TM mode | TM Guard clears it by restarting the controller. With TM Guard off, turn it on or restart the console. |
+| An arrow key stays pressed after TM mode | It can stay when TM mode ends while the D-pad is held, also through a change of the controller in the panel. TM Guard clears it by restarting the controller. With TM Guard off, turn it on or restart the console. |
 | Controller controls are unavailable | The kernel's `hid-ayaneo` driver owns the controller. FF Gain still works. |
 | TDP changes are refused | PowerStation controls TDP; stop it to use Companion's TDP. |
 | Fan Control is blocked | Stop the other fan program (jupiter-fan-control, HHD, fancontrol). |
@@ -222,7 +222,8 @@ the official store stay installed, but get no update offers while it is selected
 | The battery does not charge | Turn off **Bypass charging**. Disabling the plugin keeps bypass on; uninstalling turns it off. |
 | Colors did not change | Restart Gaming Mode when the OLED display page asks. |
 | Calibration made no difference | Restart the console; the driver reads the new values at boot. |
-| The controller stays off after Eject | Insert both modules fully, or use **Reset Magic Modules**. |
+| The controller stays off after Eject | Insert both modules fully, or use **Reset Magic Modules** on the touchscreen. A module swapped after Eject while the console sleeps can need the reset too. |
+| A display definition you deleted is back | Turning the OLED fix off or uninstalling puts back the last definition Companion had replaced, also one you deleted since. Delete it again and restart Gaming Mode. |
 | Update check or download failed | Read the error and retry, or download the ZIP from Releases. |
 
 **Reporting a problem:** include the plugin version, SteamOS version, processor variant, what

@@ -241,7 +241,9 @@ impl Session<'_> {
         }
         self.publish(|state| state.present = Some(present));
         if phase == Phase::Ejected {
-            return Ok(()); // the latches are open and the modules lie in their places: the power stays off
+            // The latches are open and the modules lie in their places: the power stays off.
+            // deliberate: also after a sleep, in which they may have been swapped; what the EC says then is not measured.
+            return Ok(());
         }
         if !powered {
             power_on(self.op)?;

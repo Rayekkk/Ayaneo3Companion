@@ -128,6 +128,7 @@ pub fn remove_old(op: &Op) -> Result<(), Error> {
 }
 
 /// The definition of somebody else that ours replaced last.
+/// deliberate: also one the user deleted since; telling the two apart could lose one that has to come back.
 pub fn replaced(op: &Op) -> Option<Vec<u8>> {
     let folder = op.env.root.path(backups::FOLDER).join(BACKUPS);
     let mut copies: Vec<_> = std::fs::read_dir(folder)

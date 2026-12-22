@@ -272,6 +272,8 @@ impl<'a> Session<'a> {
     }
 
     /// Out of TM mode, confirmed by a report; the report then. `wait`: until the gamepad is back.
+    /// deliberate: an arrow key held meanwhile stays in the controller's report until TM Guard, when it is on, cuts the
+    /// power; with the guard off the plugin never does (docs/GUIDE.md, Troubleshooting).
     pub fn leave_tm_mode(
         &mut self,
         talk: &mut Talk,
