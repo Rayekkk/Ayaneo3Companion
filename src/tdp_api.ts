@@ -31,15 +31,11 @@ export interface Settings   { spl: number; sppt: number; fppt: number; enabled: 
                        active_preset?: string; advanced_tdp_control?: boolean; running?: RunningLimits }
 export interface TdpResult extends Result<never> { skipped?: boolean; returncode?: number }
 export interface PowerSource { ac: boolean }
-export interface GameProfile {
-  error?: string;
-  exists: boolean;
-  // False: the profile is kept but unused; the game runs on Global settings.
-  active?: boolean;
-  profile: { spl: number; sppt: number; fppt: number; preset?: string };
-  ac_separate: boolean;
-  ac_profile: { spl: number; sppt: number; fppt: number; ac_preset?: string };
-}
+interface SavedLimits { spl: number; sppt: number; fppt: number }
+/** `active` false: the profile is kept but unused; the game runs on Global settings. */
+export type GameProfile = { error?: string; active?: boolean; ac_separate: boolean } & (
+  | { exists: true; profile: SavedLimits & { preset?: string }; ac_profile: SavedLimits & { ac_preset?: string } }
+  | { exists: false; profile: Record<string, never>; ac_profile: Record<string, never> });
 export interface RunningGame { appId: string; name: string }
 /** `settings_lost`: the saved limits and profiles cannot be read and can only be reset. */
 export interface ReadyState  { ready: boolean; error: string; settings_lost?: boolean }

@@ -27,7 +27,7 @@ export const pctForRpm = (rpm: number, limits: FanLimits) =>
 
 type StatusInput = { supported?: boolean; error?: string; active_curve?: string;
   settings?: { enabled?: boolean; assign_tdp_presets?: boolean };
-  telemetry?: { active?: boolean; automatic?: boolean }; ownership?: { blocked?: boolean; state?: string; reason?: string };
+  telemetry?: { active?: boolean; automatic?: boolean } | null; ownership?: { blocked?: boolean; state?: string; reason?: string };
   readings?: { valid?: boolean; automatic?: boolean } } | null | undefined;
 
 /**

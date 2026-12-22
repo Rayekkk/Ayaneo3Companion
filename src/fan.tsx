@@ -26,8 +26,9 @@ export interface FanState {
   readings?: { valid: boolean; rpm?: number; apu_temperature?: number; age_seconds?: number;
     automatic?: boolean; source?: string; error: string };
   receivedAt?: number;
-  telemetry?: { active: boolean; automatic: boolean; error?: string; rpm?: number; target?: number;
-    override?: number | null; stop_verified?: boolean; temperatures?: Record<string, number> };
+  /** The running session: null without one, without fields until its first message. */
+  telemetry?: { active?: boolean; automatic?: boolean; error?: string; rpm?: number; target?: number;
+    override?: number | null; stop_verified?: boolean; temperatures?: Record<string, number> } | null;
 }
 const readState = callable<[], Result<FanState>>("fan_get_state");
 const requestEnabled = callable<[boolean], Result<FanState>>("fan_set_enabled");
