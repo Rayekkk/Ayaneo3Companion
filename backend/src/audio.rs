@@ -25,7 +25,7 @@ mod efi;
 mod mixer;
 mod tuning;
 
-use mixer::{Amplifiers, Playback, Profile};
+use mixer::Playback;
 
 const ENABLED: &str = "audio_fix_enabled";
 const LAST: &str = "audio_calibration_last";
@@ -359,27 +359,12 @@ impl Module for Audio {
         })
     }
 
-    /// The kernel looks in its own folders again; nothing is loaded, so sound that plays goes on. But for speakers that a
-    /// calibration left without protection: nothing would give it back once the plugin is gone.
+    /// The kernel looks in its own folders again; nothing is loaded, so sound that plays goes on.
+    /// deliberate: not even the protecting firmware after a calibration that could not load it. This step can be cut
+    /// short at any moment, and half a load leaves an amplifier without firmware or the console without sound.
     fn uninstall(&self, op: Op) -> Fut<'_, ()> {
-        Box::pin(async move {
-            let left = self.speakers.unprotected.get()
-                || mixer::calibration_loaded(&op).await == Some(true);
-            if left && let Err(error) = protect(&op).await {
-                let event = op.event("calibration_firmware_left").failure();
-                event.error(&error).log();
-            }
-            tuning::forget(&op).await
-        })
+        Box::pin(async move { tuning::forget(&op).await })
     }
-}
-
-/// Load the firmware that protects the speakers, once: an uninstall has seconds.
-async fn protect(op: &Op) -> Result<(), Error> {
-    let card = mixer::known_card(op).await?;
-    let amplifiers = Amplifiers::new(op, card, Playback::MayStop);
-    let load = amplifiers.load(Profile::Protection);
-    mixer::quietly(op, card, Playback::MayStop, load).await.0
 }
 
 #[cfg(test)]

@@ -87,7 +87,6 @@ All notable changes to AYANEO 3 Companion, newest first.
 - Loading the speaker tuning in the background never cuts the sound of a game.
 - After calibration the normal speaker firmware is loaded again until both amplifiers report it, even while sound
   plays, so they cannot stay on the calibration firmware, which does not protect them.
-- Removing or updating the plugin first loads the normal speaker firmware when a calibration left the other one.
 - A calibration that was saved is no longer reported as failed when only the cleanup after it failed.
 
 **Panel**

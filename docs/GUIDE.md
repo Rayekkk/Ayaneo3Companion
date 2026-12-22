@@ -269,6 +269,8 @@ own: they stay in `~/homebrew/settings/Ayaneo3Companion/`, its root-only files i
 `/var/log/ayaneo3companion/`, and its backups in `/home/.ayaneo3companion-backups/`. Delete
 those folders after uninstalling for a full cleanup. A speaker calibration stays in the
 console's firmware; keep the backups folder if you may want the original values back.
+If the Audio page said "The speakers still run their calibration firmware" before you uninstalled,
+restart the console: until then they play without their protection.
 
 ## What was tested
 
