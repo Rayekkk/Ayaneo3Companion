@@ -155,6 +155,11 @@ fn measured_readings(sample: &Map<String, Value>, source: &str, now: f64) -> Val
     read().unwrap_or_else(|| json!({"valid": false, "error": "Fan reading is stale or invalid."}))
 }
 
+/// Whether a session has ended with the fan proven to be back with the firmware.
+fn freed(state: &Map<String, Value>) -> bool {
+    state.get("kind") == Some(&json!("closed")) && state.get("automatic") == Some(&json!(true))
+}
+
 fn invalid(text: &str) -> Error {
     Error::new(dk::INVALID, text)
 }
@@ -176,7 +181,7 @@ impl Fan {
             client: RefCell::default(),
             monitor: RefCell::default(),
             monitoring: Cell::new(false),
-            owed: Cell::new(false),
+            owed: Cell::new(None),
             store: RefCell::default(),
             now: RefCell::default(),
         }))
@@ -192,8 +197,8 @@ struct Control {
     monitor: RefCell<Option<Monitor>>,
     /// False once the monitor gave up (or never ran).
     monitoring: Cell<bool>,
-    /// An old duty of ours may still be set, and nothing has proven its release yet.
-    owed: Cell<bool>,
+    /// Since when an old duty of ours may still be set; `None` once its release is proven.
+    owed: Cell<Option<f64>>,
     store: RefCell<Option<Store>>,
     now: RefCell<Now>,
 }
@@ -405,7 +410,7 @@ impl Control {
                     self.release_and_tell(&op, "start_failed").await;
                 }
                 drop(_changing);
-                return match self.owed.get() {
+                return match self.owed.get().is_some() {
                     true => self.keep_releasing(op).await,
                     false => Ok(()),
                 };
@@ -461,39 +466,49 @@ impl Control {
         let Some(client) = self.client() else {
             return Ok(());
         };
-        let ended = op.blocking(move |_| client.close()).await;
-        if ended.is_err() {
-            self.owed.set(true);
+        let (since, closed) = (self.hardware.now(), client.clone());
+        let ended = op.blocking(move |_| closed.close()).await;
+        // `Ok` alone is no proof: one that never started has nothing to end
+        if freed(&client.snapshot()) {
+            self.owed.set(None);
+            self.tell_released();
+        } else if ended.is_err() {
+            self.owe(since);
         }
         ended
     }
 
+    fn owe(&self, since: f64) {
+        self.owed.set(self.owed.get().or(Some(since)));
+    }
+
     /// A session that only releases: its start takes the override back, its end proves it.
     async fn release_orphan(&self, op: &Op, stage: &str) -> Result<(), Error> {
-        let client = self.hardware.watchdog();
+        let (since, client) = (self.hardware.now(), self.hardware.watchdog());
         let released = op
             .blocking(move |op| {
                 op.require(FAN_CONTROL)?;
                 let started = client.start();
-                let state = client.snapshot();
-                // its start releases first: what failed after that takes nothing away from the proof
-                let freed = state.get("kind") == Some(&json!("closed"))
-                    && state.get("automatic") == Some(&json!(true));
                 match started {
-                    Err(error) if !freed => Err(error),
+                    // its start releases first: what failed after that takes nothing away from the proof
+                    Err(error) if !freed(&client.snapshot()) => Err(error),
                     _ => client.close(),
                 }
             })
             .await;
-        self.owed.set(released.is_err());
         match &released {
-            Ok(()) => *self.client.borrow_mut() = None, // one without a proof needs none any more
-            Err(error) => op
-                .event("orphan_release_failed")
-                .failure()
-                .error(error)
-                .with(Key::Stage, stage)
-                .log(),
+            Ok(()) => {
+                self.owed.set(None);
+                *self.client.borrow_mut() = None; // one without a proof needs none any more
+            }
+            Err(error) => {
+                self.owe(since);
+                op.event("orphan_release_failed")
+                    .failure()
+                    .error(error)
+                    .with(Key::Stage, stage)
+                    .log();
+            }
         }
         released
     }
@@ -576,7 +591,7 @@ impl Control {
             *self.client.borrow_mut() = None;
             return Err(error);
         }
-        self.owed.set(false); // its start releases what was left
+        self.owed.set(None); // its start releases what was left
         op.event("watchdog_ready")
             .with(Key::Stage, "readiness")
             .log();
@@ -627,7 +642,9 @@ impl Control {
     }
 
     async fn resume_choice(self: &Rc<Self>, op: &Op, legacy: bool) -> Result<(), Error> {
-        self.owed.set(self.owed.get() || legacy);
+        if legacy {
+            self.owe(self.hardware.now());
+        }
         // what cannot be read stays as it is, and the fan off, until the user saves a curve
         if !self.now.borrow().unreadable && self.enabled() {
             let last = self.last_session(op).await?;
@@ -676,7 +693,7 @@ impl Control {
     /// Once nothing is owed, the text no longer says that a release failed.
     fn tell_released(&self) {
         let error = self.now.borrow().error.clone();
-        if !self.owed.get()
+        if self.owed.get().is_none()
             && let Some((before, _)) = error.split_once(LEFTOVER_FAILED)
         {
             self.set_error(match before {
@@ -687,7 +704,7 @@ impl Control {
     }
 
     fn release_later(self: &Rc<Self>, op: &Op) {
-        if self.owed.get() && !self.closing.get() {
+        if self.owed.get().is_some() && !self.closing.get() {
             let me = self.clone();
             *self.monitor.borrow_mut() = Some(op.monitor(move |op| me.keep_releasing(op)));
         }
@@ -703,7 +720,7 @@ impl Control {
                 return Ok(());
             }
             let _ = self.release_leftover(&op, "retry").await; // logged there
-            if !self.owed.get() {
+            if self.owed.get().is_none() {
                 self.tell_released();
                 return Ok(());
             }
@@ -729,12 +746,17 @@ impl Control {
     /// cannot tell) must not lose its own. What could not be released stays owed.
     async fn release_leftover(&self, op: &Op, stage: &str) -> Result<(), Error> {
         let last = self.last_session(op).await?;
-        let unproven = !last.is_empty() && last.get("automatic") != Some(&json!(true));
-        let ours = self.owed.get() || unproven;
-        self.owed.set(ours);
+        let released = last.get("automatic") == Some(&json!(true));
+        let at = last.get("monotonic").and_then(Value::as_f64);
+        if released && at >= self.owed.get() {
+            self.owed.set(None); // proven after all, so what is set now is somebody else's
+        } else if !released && !last.is_empty() {
+            self.owe(self.hardware.now());
+        }
+        let ours = self.owed.get().is_some();
         let seen = self.read_automatic(op).await?;
         match seen.pointer("/ownership/state").and_then(Value::as_str) {
-            Some("firmware_auto") => self.owed.set(false),
+            Some("firmware_auto") => self.owed.set(None),
             Some("foreign_owner") => {} // nothing is written beside another program
             _ if ours => return self.release_orphan(op, stage).await,
             Some("external_override") => op

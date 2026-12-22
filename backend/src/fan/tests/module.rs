@@ -793,7 +793,7 @@ fn an_unproven_release_is_done_again_and_then_off() {
         assert_eq!(test.state().await["error"], text);
         // turning it off once more does so again
         test.did();
-        test.fake.world().closes = [Err(fault(LOST)), Err(fault(LOST))].into();
+        test.fake.world().closes = [(); 3].map(|()| Err(fault(LOST))).into();
         refused(test.disable().await, &text);
         assert_eq!(test.did(), ["close", "close", "start", "close"]);
         test.wait(1.1).await;
@@ -1418,6 +1418,57 @@ fn an_uninstall_frees_what_two_killed_processes_left() {
             test.fan.uninstall(end).await.unwrap();
             assert_eq!(test.did(), did);
             assert_eq!(test.saved()["enabled"], true);
+        }
+    });
+}
+
+/// The backup can be done only after everybody gave up. Once it was, whoever sets the fan next keeps it.
+#[test]
+fn a_late_proof_ends_what_is_owed() {
+    run(async {
+        // told by the session when the fan is turned off, with a /run that takes no receipt
+        let test = Test::running().await;
+        test.kill();
+        test.fake.world().starts = [Err(fault("busy"))].into();
+        while test.env.diag.find("control_fault").is_none() {
+            test.wait(0.1).await;
+        }
+        let failed = "Leftover fan override release failed: busy";
+        assert_eq!(test.state().await["error"], format!("{LOST} {failed}"));
+        test.fake.world().last = json!({});
+        test.disable().await.unwrap();
+        let again = "Firmware automatic restored by a release-only session.";
+        assert_eq!(test.state().await["error"], format!("{LOST} {again}"));
+        test.fake.world().seen = seen("external_override", false, "");
+        test.unload().await;
+        test.did();
+        test.fan.uninstall(test.op(Kind::Cleanup)).await.unwrap();
+        assert_eq!(test.did(), ["look"]);
+
+        // by its receipt alone, after the unload or between two tries; one from before proves nothing
+        for (at, did) in [(101.0, &["look"][..]), (99.0, &["look", "start", "close"])] {
+            let receipt = json!({"session": "session-x", "automatic": true, "monotonic": at});
+            let test = Test::running().await;
+            test.fake.world().closes = [Err(fault(LOST))].into();
+            test.close().await.unwrap_err();
+            test.did();
+            test.fake.world().seen = seen("external_override", false, "");
+            test.fake.world().last = receipt.clone();
+            test.fan.uninstall(test.op(Kind::Cleanup)).await.unwrap();
+            assert_eq!(test.did(), did, "{at}");
+
+            let test = Test::running().await;
+            test.kill();
+            test.fake.world().starts = [Err(fault("busy"))].into();
+            while test.env.diag.find("control_fault").is_none() {
+                test.wait(0.1).await;
+            }
+            test.did();
+            test.fake.world().seen = seen("external_override", false, "");
+            test.fake.world().last = receipt;
+            test.wait(120.0).await;
+            assert_eq!(test.did(), did, "{at}");
+            assert_eq!(test.state().await["error"], format!("{LOST} {again}"));
         }
     });
 }
