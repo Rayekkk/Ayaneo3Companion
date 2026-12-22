@@ -50,9 +50,10 @@ Each with the test that fails on its behaviour, or the case that shows it.
 | Speakers could stay with the calibration firmware, which does not protect them. | The normal one is loaded again until it is there. | `the_protecting_firmware_is_loaded_again_until_it_is_there` |
 | Every update with the OLED fix on asked for a restart of Gaming Mode, also when gamescope had loaded the same definition. | Which run loaded it is kept in `/run/ayaneo3companion-display`. | `an_update_asks_for_a_restart_only_with_another_definition` |
 | A session that began with a failed temperature reading left the duty of a killed one in place. | It releases first; without a temperature also when Fan Control is off and at an uninstall. | `a_failed_first_reading_never_leaves_an_old_duty`, `an_old_duty_is_released_without_a_temperature` |
+| An uninstall or update left speakers on the calibration firmware without protection. | It loads the protecting one first. | `an_uninstall_protects_the_speakers_a_calibration_left` |
 | An uninstall left the chosen FF Gain when the controller did not answer. | The original one is written on its own. | `an_uninstall_gives_the_gain_back_whatever_the_controller_says` |
 | An EDID that could not be opened was not tried again until it changed. | It is, and the log says why. | `an_edid_that_could_not_be_read_is_tried_again` |
-| Every failed fan reading was shown as another app that controls the fan. | Only a fan program that was found is (state `foreign_owner`). | `the_fan_of_another_program_is_left_alone`, `tests/fan.test.cjs` |
+| Every failed fan reading was shown as another app that controls the fan. | A fan program that was found is (state `foreign_owner`), and a manual speed as before; a failed reading is not. | `the_fan_of_another_program_is_left_alone`, `tests/fan.test.cjs` |
 | The panel reported no further game after a report without an answer. | It gives up after 20 s. | `tests/tdp.test.cjs` |
 | The restart of Gaming Mode and the change of the EDID did not ask for the console. | They do. | `another_console_or_no_user_gets_nothing` |
 

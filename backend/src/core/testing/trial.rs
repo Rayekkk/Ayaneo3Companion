@@ -63,8 +63,13 @@ impl Trial {
     }
 }
 
-/// A call that went wrong at any point says so, leaves the settings in memory as they are on disk, and the same call made
-/// again leaves what it leaves when nothing went wrong. `left`: the module's state and its hardware.
+/// After trouble at any point the settings in memory are as they are on disk, an error that is answered is one the user
+/// may read, and the same call made again leaves what it leaves when nothing went wrong. `left`: the module's state and
+/// its hardware.
+///
+/// Not tested: a call that swallows the trouble and answers Ok without having done its work; it is only made again. And
+/// besides the reads no table has `reset_settings`, `reset_tdp_settings`, `check_for_updates`, `perform_update`,
+/// `restart_game_mode`, `retry_helper`, `set_active_app` and `set_panel_active`.
 pub async fn every_trouble<C>(
     name: &str,
     new: impl AsyncFn() -> C,

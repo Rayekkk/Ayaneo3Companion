@@ -44,7 +44,7 @@ export function fanStatus(state: StatusInput, startingFor = 0): { headline: stri
   if (enabled && !telemetry?.active) return { headline: "Starting your curve…", starting: true, detail: startingFor >= STARTING_STUCK_MS
     ? "Still starting. Turn Fan Control off and on to retry." : "No action needed." };
   if (!enabled && state.error) return { headline: "Turned off after an error", detail: `${state.error} Turn on to try again.` };
-  // Only a program that was found is "another app"; a failed read is not.
+  // A program that was found is "another app", and so is a manual speed (below); a failed read is not.
   if (!enabled && ownership.blocked) return { headline: ownership.state === "foreign_owner"
     ? "Another app controls the fan" : "Fan reading unavailable", detail: ownership.reason || "" };
   if (enabled) return { headline: !state.active_curve || state.active_curve === "global" ? "Global curve" : `${curveName(state.active_curve)} TDP curve`,

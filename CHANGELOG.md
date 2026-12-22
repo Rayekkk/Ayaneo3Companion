@@ -62,8 +62,8 @@ All notable changes to AYANEO 3 Companion, newest first.
   limits.
 
 **Fan Control**
-- A fan reading that fails says **Fan reading unavailable** with the reason; **Another app controls the fan** is shown
-  only for a fan program that was found.
+- A fan reading that fails says **Fan reading unavailable** with the reason. **Another app controls the fan** is shown
+  when a fan program runs, or when the fan has a manual speed while Fan Control is off.
 - Releasing a fan that an earlier session or tool left in manual mode is now finished even if the release fails
   half-way, so the fan cannot stay at a fixed speed.
 - Such a fan is also given back when a temperature cannot be read at that moment, also with Fan Control off and when
@@ -87,6 +87,7 @@ All notable changes to AYANEO 3 Companion, newest first.
 - Loading the speaker tuning in the background never cuts the sound of a game.
 - After calibration the normal speaker firmware is loaded again until both amplifiers report it, even while sound
   plays, so they cannot stay on the calibration firmware, which does not protect them.
+- Removing or updating the plugin first loads the normal speaker firmware when a calibration left the other one.
 - A calibration that was saved is no longer reported as failed when only the cleanup after it failed.
 
 **Panel**
