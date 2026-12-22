@@ -116,6 +116,8 @@ Each with the test that fails on its behaviour, or the case that shows it.
 - `tdp-without-the-helper`: without the verified helper a TDP write is refused before asking PowerStation who owns the
   limits, so the case runs three pairs fewer of `busctl`/`systemctl` questions than 1.5.0; the refusal is the same
   `verified ryzenadj is unavailable`.
+  There `set_game_profile_active` for the running game answers `ok: true` instead of that refusal and saves the profile
+  (with its charger fields filled in, and an empty `inactive_game_profiles`).
 - `while-starting`: Rust has mostly initialized at the first call (`initializing: false`, full state with version
   2.0.0; about one run in ten still says `true` there, also between two runs of one program), accepts `set_charge_bypass` and writes `settings.json`, its `.last-good`, and EC register 0x1E = 0x55. 1.5.0
   still answered `initializing: true` with only `initializing`, controller defaults, the two module placeholders and
