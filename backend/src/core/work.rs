@@ -218,11 +218,6 @@ impl Op {
         self.kind != Kind::Cleanup && self.stop.requested()
     }
 
-    /// Whether the plugin is stopping, also for a cleanup.
-    pub fn stopping(&self) -> bool {
-        self.stop.requested()
-    }
-
     /// Whether this is giving the hardware back: a stop does not end it.
     pub fn cleanup(&self) -> bool {
         self.kind == Kind::Cleanup
@@ -235,6 +230,11 @@ impl Op {
         }
         self.stop.wait().await;
         stopped()
+    }
+
+    /// Ready when the plugin stops, also for a cleanup.
+    pub async fn stop_asked(&self) {
+        self.stop.wait().await;
     }
 
     /// For rolling back a half-finished hardware change: a stop does not refuse the restoration.

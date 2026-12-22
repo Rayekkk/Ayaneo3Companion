@@ -189,20 +189,22 @@ impl Helper {
             env: Some(system_env(&[("LC_ALL", "C")])),
             ..Options::default()
         };
-        let limit = match op.stopping() {
-            true => limit.min(self.left()),
-            false => limit,
-        };
         let stopped = async {
             let error = op.interrupted().await;
             self.left();
             tokio::time::sleep(grace).await;
             error
         };
+        // an undo goes on during a stop, but only as long as that allows
+        let late = async {
+            op.stop_asked().await;
+            tokio::time::sleep(self.left()).await;
+        };
         // Dropping the run kills the child (dk::process::run); a stop must not wait for the write limit.
         let result = tokio::select! {
             biased;
             error = stopped => return Err(error),
+            () = late => Err(Error::new(dk::process::TIMED_OUT, "timed out")),
             result = op.env.programs.run(&argv, limit, options) => result,
         };
         match result {
