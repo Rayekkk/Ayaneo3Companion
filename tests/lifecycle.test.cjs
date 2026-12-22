@@ -360,7 +360,7 @@ test('About: the shared page with Updates last, on the plugin update RPCs, a ~/ 
   h.respond('check_for_updates', { ok: true, current_version: '1.0.2', update_available: true, download_available: true,
     latest_version: '1.0.3', size: 1048576 }); await settle();
   void about.updates.run('download', '1.0.3');
-  assert.deepEqual(h.calls.find(call => call.name === 'perform_update').args, ['1.0.3'], 'the download is bound to the shown version');
+  assert.deepEqual(h.calls.find(call => call.name === 'perform_update').args, ['1.0.3', 'stable'], 'the download is bound to the shown version');
   h.respond('perform_update', { ok: true, version: '1.0.3', path: '/home/deck/Downloads/Ayaneo3Companion-1.0.3.zip', sha256: 'a', plugin: 'X' }); await settle();
   const tree = all(page(h, 'AboutPage'));
   assert.ok(tree.some(n => [].concat(n.props?.children ?? []).includes('~/Downloads/Ayaneo3Companion-1.0.3.zip')), 'the saved ZIP shows as ~/…');
@@ -368,6 +368,22 @@ test('About: the shared page with Updates last, on the plugin update RPCs, a ~/ 
   assert.equal(sections.at(-1), 'Updates', 'Updates is the last section of About');
   h.unmount(); plugin.onDismount();
   assert.equal(about.updates.getSnapshot().busy, null);
+});
+
+test('the update channel chosen in About goes with every check and download', async () => {
+  const h = await ready(); h.exports.default();
+  const newer = latest_version => ({ ok: true, current_version: '1.0.2', latest_version, update_available: true, download_available: true });
+  const args = name => h.calls.filter(c => c.name === name).map(c => c.args);
+  const about = (key, value) => all(page(h, 'AboutPage')).find(n => [].concat(n.props?.[key] ?? []).join('') === value).props;
+  open(h, 'About');
+  h.respond('check_for_updates', newer('1.0.3')); await settle();
+  about('children', 'Update to 1.0.3').onClick();
+  h.respond('perform_update', refused('The disk is full.')); await settle();
+  about('label', 'Update channel').onChange({ data: 'beta' });
+  h.respond('check_for_updates', newer('1.1.0-pre.1')); await settle();
+  about('children', 'Update to 1.1.0-pre.1').onClick();
+  assert.deepEqual(args('check_for_updates'), [['stable'], ['beta']]);
+  assert.deepEqual(args('perform_update'), [['1.0.3', 'stable'], ['1.1.0-pre.1', 'beta']]);
 });
 
 test('the Fan overview row reads Fan Control every second while shown', async () => {

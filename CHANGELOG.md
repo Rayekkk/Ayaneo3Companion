@@ -8,6 +8,7 @@ All notable changes to AYANEO 3 Companion, newest first.
 
 - **Settings:** when a settings file is damaged beyond recovery, **Reset settings** (**Reset TDP settings** for TDP)
   brings the controls back.
+- **Updates:** **Update channel** in About, Stable or Beta. Beta also offers test versions before their full release.
 
 ### 🔧 Changed
 

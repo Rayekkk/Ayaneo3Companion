@@ -5,8 +5,9 @@
 
 use std::path::Path;
 
+use dk::args::bind;
 use dk::rpc::fail;
-use dk::update::Config;
+use dk::update::{Channel, Config};
 use dk::{Error, Map, Value};
 
 use crate::core::{Env, not_implemented};
@@ -41,21 +42,22 @@ impl Updates {
         }
     }
 
-    /// `check_for_updates` and `perform_update(expected_version)`.
+    /// `check_for_updates(channel)` and `perform_update(expected_version, channel)`.
     pub async fn call(&self, rpc: &str, args: &[Value]) -> Result<Value, Error> {
         match rpc {
-            "check_for_updates" => Ok(self.updater.check(true).await),
+            "check_for_updates" => {
+                let (channel,): (Channel,) = bind(args.to_vec(), &["channel"], &[])?;
+                Ok(self.updater.check_in(channel, true).await)
+            }
             "perform_update" if !self.home => Ok(fail(
                 "The desktop user is unavailable; the file cannot be saved safely.",
                 None,
             )),
             "perform_update" => {
-                let version = args
-                    .first()
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned();
-                Ok(self.updater.download(&version).await)
+                let (version, channel): (Value, Channel) =
+                    bind(args.to_vec(), &["expected_version", "channel"], &[])?;
+                let version = version.as_str().unwrap_or_default();
+                Ok(self.updater.download_from(channel, version).await)
             }
             _ => Err(not_implemented(rpc)),
         }
@@ -117,9 +119,10 @@ mod tests {
         run(async {
             let updates = Updates::new(&env(&Scratch::new()));
             updates.close().await;
-            let check = updates.call("check_for_updates", &[]).await;
+            let check = updates.call("check_for_updates", &[json!("beta")]).await;
             assert_eq!(check.unwrap()["error"], dk::update::CANCELLED);
-            let download = updates.call("perform_update", &[json!("2.0.1")]).await;
+            let args = [json!("2.0.1"), json!("beta")];
+            let download = updates.call("perform_update", &args).await;
             assert_eq!(download.unwrap()["error"], dk::update::CANCELLED);
         });
     }

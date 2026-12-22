@@ -251,9 +251,13 @@ in one folder and double-click the launcher.
    window opens.
 3. Confirm it. If you closed the window, **Install &lt;version&gt;** opens it again.
 
-Companion keeps its settings across updates. Only stable releases are offered, and the ZIP's
-version, size, SHA-256 digest and contents are checked before it is saved. It asks GitHub for a new release when Decky starts, then once a day, and
+Companion keeps its settings across updates. The ZIP's version, size, SHA-256 digest and contents are checked before it
+is saved. It asks GitHub for a new release when Decky starts, then once a day, and
 shows a green banner and Decky's update badge when there is one.
+
+**Update channel** says which versions are offered: **Stable**, the default, only full releases; **Beta** also test
+versions such as `2.1.0-pre.1` before their full release. Back on **Stable** you keep the installed version until a
+newer full release is out.
 
 ### Uninstalling
 
@@ -320,8 +324,8 @@ leave a direction latched as a held arrow key, so then it first cuts the control
 for two seconds. It stops after three such attempts in a row. While TM Guard is on, Steam sees only
 InputPlumber's gamepad: the gamepads the controller shows during TM mode are hidden from it.
 
-The updater accepts only this plugin's stable release ZIP and checks its SHA-256 digest, paths,
-sizes and plugin identity before saving it.
+The updater accepts only this plugin's release ZIP (on **Beta** also a test version's) and checks its SHA-256
+digest, paths, sizes and plugin identity before saving it.
 
 ## Development
 

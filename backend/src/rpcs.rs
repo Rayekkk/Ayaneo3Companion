@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 
-//! Every call of the panel: its name, arguments and defaults as 1.5.0 had them, the module it belongs to and whether it
-//! waits for that module's changes. `tests/` compares the list with the panel's calls.
+//! Every call of the panel: its name, arguments and defaults as 1.5.0 had them (the update channel is new), the module it
+//! belongs to and whether it waits for that module's changes. `tests/` compares the list with the panel's calls.
 
 use std::pin::Pin;
 use std::rc::Rc;
@@ -58,8 +58,8 @@ pub fn table(core: &Rc<Core>) -> Table {
         .rpc(&rpc, "get_version", &[], &[], Beside)
         .rpc(&rpc, "reset_settings", &[], &[], InTurn)
         .rpc(&rpc, "reset_tdp_settings", &[], &[], InTurn)
-        .rpc(&rpc, "check_for_updates", &[], &[], InTurn)
-        .rpc(&rpc, "perform_update", &["expected_version"], &[], InTurn)
+        .rpc(&rpc, "check_for_updates", &[], &[("channel", json!("stable"))], InTurn)
+        .rpc(&rpc, "perform_update", &["expected_version"], &[("channel", json!("stable"))], InTurn)
         .of(Power)
         .rpc(&rpc, "get_battery_status", &[], &[], Beside)
         .rpc(&rpc, "set_charge_bypass", &["enabled"], &[], InTurn)

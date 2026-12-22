@@ -11,7 +11,7 @@ import { BumperTabs } from "@rayek/deckykit/frontend/tabs";
 import { unwrap } from "./shared";
 import { SLIDER_TRACK } from "@rayek/deckykit/frontend/steamInternals";
 import { settle, type Result } from "@rayek/deckykit/frontend/result";
-import { AboutPage, INSTALL_HINT, UpdateController, UpdateSection, type UpdateCheck, type UpdateDownload, UpdateBanner } from "@rayek/deckykit/frontend/about";
+import { AboutPage, INSTALL_HINT, UpdateController, UpdateSection, type UpdateChannel, type UpdateCheck, type UpdateDownload, UpdateBanner } from "@rayek/deckykit/frontend/about";
 import { SECTION_TITLES, sectionIcons, type SectionKey } from "./sections";
 import { useControllerQueue } from "./controller_queue";
 import { AudioPage, BatteryPage, ButtonsPage, DisplayPage, MagicModulesPage, VibrationPage } from "./device_pages";
@@ -42,8 +42,8 @@ const getState = callable<[], Result<State>>("get_state");
 const getBatteryStatus = callable<[], Result<BatteryStatus>>("get_battery_status");
 const resetSettings = callable<[], Result<State>>("reset_settings");
 const getVersion = callable<[], Result<never> & { version?: string; home?: string }>("get_version");
-const checkForUpdates = callable<[], UpdateCheck>("check_for_updates");
-const performUpdate = callable<[string], UpdateDownload>("perform_update");
+const checkForUpdates = callable<[channel?: UpdateChannel], UpdateCheck>("check_for_updates");
+const performUpdate = callable<[version: string, channel?: UpdateChannel], UpdateDownload>("perform_update");
 // TDP Control has its own page and RPCs (tdp.tsx); the overview row reads its settings.
 const getTdpSettings = callable<[], Result<SettingsLimits>>("get_settings");
 const testVibration = callable<[number], Result<never>>("test_vibration");
@@ -498,7 +498,7 @@ export default definePlugin(() => {
   // Per-game profiles must keep following Steam even while the QAM is closed.
   startTdpWatcher();
   updates?.dispose();
-  updates = new UpdateController({ check: checkForUpdates, download: performUpdate }, "ayaneo3companion");
+  updates = new UpdateController({ check: checkForUpdates, download: performUpdate, channels: true }, "ayaneo3companion");
   updates.watch();
   return {
     name: "AYANEO 3 Companion",
