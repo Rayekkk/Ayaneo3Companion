@@ -262,7 +262,7 @@ test('eight points in percent, stop/deadband, dirty scopes, CAS/failures/late re
   assert.equal(find(fullTree,n=>n.type===full.exports.CurveGraph).props.fullscreen,true,'The fullscreen view keeps the same editable graph');
   find(fullTree,n=>n.type==='DialogButton'&&n.props.children==='Back to Fan Control').props.onClick();assert.equal(closed,1);full.unmount();
 
-  const blocked=harness({...initial,ownership:{blocked:true,state:'unavailable',reason:'Another app is controlling the fan.'}});
+  const blocked=harness({...initial,ownership:{blocked:true,state:'foreign_owner',reason:'Another app is controlling the fan.'}});
   blocked.render();await flush();tree=blocked.render();assert.equal(label(tree,'Enable fan control').props.disabled,true);
   assert.match(label(tree,'Enable fan control').props.description,/Another app/);blocked.unmount();
   {
@@ -309,7 +309,9 @@ test('eight points in percent, stop/deadband, dirty scopes, CAS/failures/late re
     [s=>{s.settings.enabled=true;},['Starting your curve…','No action needed.']],
     [s=>{s.settings.enabled=true;},['Starting your curve…','Still starting. Turn Fan Control off and on to retry.'],30000],
     [s=>{s.error='Fan stalled.';},['Turned off after an error','Fan stalled. Turn on to try again.']],
-    [s=>{s.ownership={blocked:true,state:'x',reason:'Another app is controlling the fan.'};},['Another app controls the fan','Another app is controlling the fan.']],
+    [s=>{s.ownership={blocked:true,state:'foreign_owner',reason:'Another app is controlling the fan.'};},['Another app controls the fan','Another app is controlling the fan.']],
+    [s=>{s.ownership={blocked:true,state:'unavailable',reason:'Fan fan1_input read failed.'};},['Fan reading unavailable','Fan fan1_input read failed.']],
+    [s=>{s.ownership={blocked:true,state:'external_override',reason:'Invalid APU temperature reading.'};},['Fan reading unavailable','Invalid APU temperature reading.']],
     [s=>{s.settings.enabled=true;s.telemetry.active=true;s.active_curve='performance';},['Performance TDP curve','Turn off to return the fan to automatic.']],
     [s=>{s.readings.automatic=false;},['Another app controls the fan',undefined]],
     [s=>{s.telemetry.automatic=false;},['Returning fan to automatic…','No action needed.']],

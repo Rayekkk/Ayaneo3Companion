@@ -27,7 +27,7 @@ export const pctForRpm = (rpm: number, limits: FanLimits) =>
 
 type StatusInput = { supported?: boolean; error?: string; active_curve?: string;
   settings?: { enabled?: boolean; assign_tdp_presets?: boolean };
-  telemetry?: { active?: boolean; automatic?: boolean }; ownership?: { blocked?: boolean; reason?: string };
+  telemetry?: { active?: boolean; automatic?: boolean }; ownership?: { blocked?: boolean; state?: string; reason?: string };
   readings?: { valid?: boolean; automatic?: boolean } } | null | undefined;
 
 /**
@@ -44,7 +44,9 @@ export function fanStatus(state: StatusInput, startingFor = 0): { headline: stri
   if (enabled && !telemetry?.active) return { headline: "Starting your curve…", starting: true, detail: startingFor >= STARTING_STUCK_MS
     ? "Still starting. Turn Fan Control off and on to retry." : "No action needed." };
   if (!enabled && state.error) return { headline: "Turned off after an error", detail: `${state.error} Turn on to try again.` };
-  if (!enabled && ownership.blocked) return { headline: "Another app controls the fan", detail: ownership.reason || "" };
+  // Only a program that was found is "another app"; a failed read is not.
+  if (!enabled && ownership.blocked) return { headline: ownership.state === "foreign_owner"
+    ? "Another app controls the fan" : "Fan reading unavailable", detail: ownership.reason || "" };
   if (enabled) return { headline: !state.active_curve || state.active_curve === "global" ? "Global curve" : `${curveName(state.active_curve)} TDP curve`,
     detail: "Turn off to return the fan to automatic." };
   if (state.readings?.valid && state.readings.automatic === false) return { headline: "Another app controls the fan", detail: "" };

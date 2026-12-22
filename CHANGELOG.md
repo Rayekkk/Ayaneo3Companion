@@ -60,7 +60,10 @@ All notable changes to AYANEO 3 Companion, newest first.
 - TDP presets, **Apply**, **Separate boost limits** and profile deletion are disabled while a CPU Boost or energy
   preference change is still being saved.
 
+
 **Fan Control**
+- A fan reading that fails says **Fan reading unavailable** with the reason; **Another app controls the fan** is shown
+  only for a fan program that was found.
 - Releasing a fan that an earlier session or tool left in manual mode is now finished even if the release fails
   half-way, so the fan cannot stay at a fixed speed.
 - Such a fan is also given back when a temperature cannot be read at that moment, also with Fan Control off and when

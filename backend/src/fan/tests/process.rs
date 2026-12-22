@@ -949,7 +949,7 @@ fn the_fan_of_another_program_is_left_alone() {
     assert_eq!(seen["valid"], false);
     assert_eq!(seen["error"], text);
     assert_eq!(seen["ownership"]["blocked"], true);
-    assert_eq!(seen["ownership"]["state"], "unavailable");
+    assert_eq!(seen["ownership"]["state"], "foreign_owner");
     assert_eq!(seen["ownership"]["reason"], text);
 }
 

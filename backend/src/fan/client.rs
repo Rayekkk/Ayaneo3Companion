@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use dk::{Error, Map, Value, json};
 use nix::errno::Errno;
 
-use super::hwmon::{Ec, TIMED_OUT, fault, pause, platform_check, retry};
+use super::hwmon::{Ec, TIMED_OUT, fault, outcome_of, pause, platform_check, retry};
 use super::policy::Curve;
 use super::system::{
     Channel, Console, Host, Sensors, check_owners, fan_unowned, last_session, monotonic, open_fan,
@@ -40,16 +40,19 @@ impl Hardware for Local {
     }
 
     fn read_automatic(&self) -> Value {
-        read_automatic(&*self.0).unwrap_or_else(|error| {
-            let reason = shown(&error);
-            json!({"valid": false, "error": reason, "ownership": {"blocked": true, "state": "unavailable",
-                "reason": reason, "checked_at": monotonic()}})
-        })
+        read_automatic(&*self.0).unwrap_or_else(|error| unread(&error, "unavailable"))
     }
 
     fn watchdog(&self) -> Arc<dyn Watchdog> {
         Arc::new(Client::new(self.0.clone()))
     }
+}
+
+/// No reading; `state`: what is known about who has the fan.
+fn unread(error: &Error, state: &str) -> Value {
+    let reason = shown(error);
+    json!({"valid": false, "error": reason, "ownership": {"blocked": true, "state": state,
+        "reason": reason, "checked_at": monotonic()}})
 }
 
 /// One look without a session, an inhibitor or a write. It holds the owner's lock until the fan is closed again, so no
@@ -59,7 +62,11 @@ fn read_automatic(host: &dyn Host) -> Result<Value, Error> {
     let root = host.root();
     platform_check(&root)?;
     let _owner = own_fan(&root)?;
-    check_owners(&root)?;
+    match check_owners(&root) {
+        // the scan that ran too long found nobody
+        Err(error) if outcome_of(&error) == "fault" => return Ok(unread(&error, "foreign_owner")),
+        scan => scan?,
+    }
     // first: who has the fan is known also when no temperature is
     let status = open_fan(host)?.transaction(Ec::status)?;
     let temperatures = Sensors::open(&root).and_then(|mut sensors| sensors.read());
@@ -67,27 +74,22 @@ fn read_automatic(host: &dyn Host) -> Result<Value, Error> {
         true => Err(fault("Passive fan reading exceeded its time budget.")),
         false => Ok(read),
     });
-    let (mut result, reason) = match temperatures {
-        Ok(temperatures) => {
-            let mut sample = status.to_map();
-            sample.insert("temperatures".into(), temperatures.to_json());
-            sample.insert("sampled_at".into(), started.into());
-            let result = measured_readings(&sample, "passive", monotonic());
-            (result, String::new())
-        }
-        Err(error) => {
-            let reason = shown(&error);
-            (json!({"valid": false, "error": reason}), reason)
-        }
+    let temperatures = match temperatures {
+        // what a killed session left is to be released without a temperature too
+        Err(error) if !status.drive.is(None) => return Ok(unread(&error, "external_override")),
+        read => read?,
     };
+    let mut sample = status.to_map();
+    sample.insert("temperatures".into(), temperatures.to_json());
+    sample.insert("sampled_at".into(), started.into());
+    let mut result = measured_readings(&sample, "passive", monotonic());
     // nobody owns the fan, so a manual duty is what a killed session or tool left; the start of a session releases it
     let state = match status.drive.is(None) {
         true => "firmware_auto",
         false => "external_override",
     };
-    // no curve can run without the temperatures
-    result["ownership"] = json!({"blocked": !reason.is_empty(), "state": state, "override": status.drive.to_json(),
-        "checked_at": monotonic(), "reason": reason});
+    result["ownership"] = json!({"blocked": false, "state": state, "override": status.drive.to_json(),
+        "checked_at": monotonic(), "reason": ""});
     Ok(result)
 }
 
