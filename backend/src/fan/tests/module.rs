@@ -12,6 +12,7 @@ use std::time::Duration;
 use dk::{Error, Map, Value, json};
 
 use crate::core::programs::ended;
+use crate::core::testing::trial::every_trouble;
 use crate::core::testing::{Scratch, env, op, run};
 use crate::core::work::{Kind, Stop};
 use crate::core::{Env, Module, Name, Op, Programs};
@@ -1212,4 +1213,53 @@ fn only_texts_for_the_user_are_shown() {
             assert_eq!(ours.is_refusal(), shown, "{error:?}");
         }
     });
+}
+
+/// With a bug or a full disk at every step of every change (core/testing/trial.rs).
+#[test]
+fn a_change_that_went_wrong_works_when_made_again() {
+    let changes = [
+        ("fan_set_enabled", false, json!([true])),
+        ("fan_set_enabled", true, json!([false])),
+        ("fan_save_curve", true, json!(["global", curve(40), null])),
+        ("fan_save_assignment_mode", true, json!([true, null])),
+    ];
+    for (rpc, on, args) in changes {
+        let new = async || match on {
+            true => Test::running().await,
+            false => {
+                let test = Test::saved_as(json!({}));
+                test.start().await;
+                test
+            }
+        };
+        run(every_trouble(
+            &format!("{rpc} {args}"),
+            new,
+            |test| &test.env,
+            async |test| {
+                let revision = test.saved()["revision"].clone();
+                let mut args = args.clone();
+                for arg in args.as_array_mut().unwrap() {
+                    if arg.is_null() {
+                        *arg = revision.clone();
+                    }
+                }
+                test.call(rpc, args).await
+            },
+            async |test| {
+                test.wait(30.0).await;
+                let mut state = test.state().await;
+                let mut saved = test.saved();
+                // off counts at once, also when it cannot be saved (off_is_off_also_when_it_cannot_be_saved)
+                let is_off = state["settings"]["enabled"] == false && state["error"] != "";
+                assert!(state["settings"] == saved || is_off, "{state}\n{saved}");
+                for settings in [&mut state["settings"], &mut saved] {
+                    settings["revision"].take();
+                }
+                state["error"].take(); // the reason of a fault stays also when the fan is off
+                json!([state, saved])
+            },
+        ));
+    }
 }

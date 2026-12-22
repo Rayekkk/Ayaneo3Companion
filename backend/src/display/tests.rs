@@ -6,6 +6,7 @@ use std::time::{Duration, SystemTime};
 use super::*;
 use crate::core::Name;
 use crate::core::programs::{Programs, ended};
+use crate::core::testing::trial::every_trouble;
 use crate::core::testing::{Scratch, env, op, run, vectors, vectors_of};
 use crate::core::work::Kind;
 
@@ -1052,4 +1053,31 @@ fn owners_root_changes_files_only_as_their_user() {
         let args = ["write", "0", "0", "/tmp", "x"].map(String::from);
         assert_eq!(io::run(&args, &b""[..]), 1, "never for root");
     });
+}
+
+/// With a bug or a full disk at every step of every change (core/testing/trial.rs).
+#[test]
+fn a_change_that_went_wrong_works_when_made_again() {
+    for (before, on) in [(None, true), (Some(THEIRS), true), (None, false)] {
+        let new = async || {
+            let console = Console::new();
+            if let Some(theirs) = before {
+                console.root.write(SCRIPT, theirs);
+            }
+            if !on {
+                console.set(true, false).await.unwrap();
+            }
+            console
+        };
+        run(every_trouble(
+            &format!("{before:?} {on}"),
+            new,
+            |console| &console.env,
+            async |console| console.set(on, true).await,
+            async |console| {
+                console.look("screen_fix_enabled").await;
+                json!([console.display.state(), console.script()])
+            },
+        ));
+    }
 }

@@ -79,7 +79,7 @@ pub fn set_controller(
             event.error(&error).log();
         }
     };
-    let applied = (|| {
+    let applied = dk::caught(|| {
         // once it is off the firmware ignores every effect, so the last one is felt before
         if after.rumble().is_none() && before.rumble().is_some() {
             pulse(&mut session, &before);
@@ -92,7 +92,7 @@ pub fn set_controller(
             session.set_gain(after.ff_gain)?;
         }
         op.env.saved.update(&choices(owned, &before, &after))
-    })();
+    });
     if let Err(error) = applied {
         // both devices, also when the first one fails
         let mut failures = vec![];
@@ -173,7 +173,8 @@ pub fn eject(op: &Op, desk: &Desk, side: Side) -> Result<(), Error> {
         state.phase = Phase::Ejecting;
         state.slots = Some([of(side != Side::Right, left), of(side != Side::Left, right)]);
     });
-    let result = open_latches(&mut session, side);
+    // a bug too: nothing else ends this phase
+    let result = dk::caught(|| open_latches(&mut session, side));
     session.doubt();
     let phase = match result {
         Ok(()) => Phase::Ejected,
@@ -228,7 +229,7 @@ pub fn reset(op: &Op, desk: &Desk) -> Result<(), Error> {
         state.phase = Phase::Resetting;
         state.slots = Some([Slot::Activating; 2]);
     });
-    let result = restart(&mut session);
+    let result = dk::caught(|| restart(&mut session));
     session.memory.gain_on = None;
     match &result {
         Ok(ids) => {

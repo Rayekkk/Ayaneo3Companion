@@ -340,6 +340,7 @@ mod tests {
     use super::*;
     use crate::core::Name;
     use crate::core::programs::{Programs, ended};
+    use crate::core::testing::trial::every_trouble;
     use crate::core::testing::{Scratch, env, op, run};
     use crate::core::work::Kind;
 
@@ -380,6 +381,23 @@ mod tests {
             root.write(CHARGE, "odd\n");
             assert!(set(&power, &env, json!(false)).await.is_err());
             assert_eq!(saved(&root)["charge_bypass"], true);
+        });
+    }
+
+    #[test]
+    fn a_change_that_went_wrong_works_when_made_again() {
+        run(async {
+            let new = async || {
+                let root = console();
+                let env = env(&root);
+                (Power::new(&env), env, root)
+            };
+            let call = async |c: &(Power, Env, Scratch)| set(&c.0, &c.1, json!(true)).await;
+            let left = async |c: &(Power, Env, Scratch)| {
+                c.0.look(op(&c.1, Name::Power, Kind::Work).0).await.unwrap();
+                json!([c.0.state(), c.2.read(CHARGE)])
+            };
+            every_trouble("bypass", new, |c| &c.1, call, left).await;
         });
     }
 

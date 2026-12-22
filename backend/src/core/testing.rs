@@ -7,6 +7,7 @@
 #![allow(dead_code, reason = "each module's tests use a part of it")]
 
 pub mod random;
+pub mod trial;
 
 use std::cell::RefCell;
 use std::collections::HashMap;

@@ -3,6 +3,8 @@
 
 use super::*;
 use crate::controller::session::{Desk, State};
+use crate::core::testing::run;
+use crate::core::testing::trial::every_trouble;
 
 type Rumble = Box<dyn Fn(&Path) -> bool + Send + Sync>;
 type Reset = Box<dyn Fn(&Path) -> io::Result<()> + Send + Sync>;
@@ -195,4 +197,46 @@ fn resetting_the_pad_gives_up_after_five_seconds() {
     let began = console.env.clock.now();
     session.reset_stale_pad(true).unwrap();
     assert_eq!(console.env.clock.now() - began, Duration::from_secs(5));
+}
+
+/// With a bug or a full disk at every step of every change (core/testing/trial.rs).
+#[test]
+fn a_change_that_went_wrong_works_when_made_again() {
+    let choice = json!({"color": "ff0000", "vibration": "high", "ff_gain": 40});
+    let changes = [
+        ("set_controller", choice.clone()),
+        ("set_controller_with_vibration_feedback", choice),
+        ("set_vibration_gain", json!(40)),
+        ("test_vibration", json!(100)),
+        ("eject_modules", json!("left")),
+        ("reset_modules", json!(null)),
+        ("set_button_fix", json!(true)),
+        ("set_button_fix", json!(false)),
+        ("set_tm_guard", json!(false)),
+    ];
+    let new = async || {
+        let console = Console::saved(json!({"controller": {"color": "00ffff"}}));
+        console.tick();
+        console
+    };
+    for (rpc, arg) in changes {
+        run(every_trouble(
+            rpc,
+            new,
+            |console| &console.env,
+            async |console| console.call(rpc, arg.clone()).await,
+            async |console| {
+                console.run_for(20);
+                let ejected = console.state("modules_reconnecting") == true;
+                let power = console.root.read(POWER);
+                assert_eq!(power, if ejected { "0\n" } else { "1\n" }, "{rpc}");
+                let look = console.op(Kind::Work);
+                console.controller.look(look).await.unwrap();
+                let map = std::fs::read_to_string(console.path(MAP)).ok();
+                let report = console.firmware.lock().report.to_vec();
+                let hardware = json!([report, console.gain(), power, map]);
+                json!([console.controller.state(), hardware])
+            },
+        ));
+    }
 }

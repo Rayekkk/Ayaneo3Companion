@@ -10,6 +10,7 @@ use dk::process::Output;
 
 use super::*;
 use crate::core::programs::{Programs, ended};
+use crate::core::testing::trial::every_trouble;
 use crate::core::testing::{Scratch, env, op, run};
 use crate::core::work::{Kind, Stop};
 use crate::core::{Name, Root};
@@ -486,6 +487,39 @@ fn a_tuning_that_fails_is_undone_and_says_why() {
             "could not reload L0 audio DSP; audio recovery failed: could not reload L0 audio DSP";
         assert_eq!(error.unwrap_err().message(), text);
     });
+}
+
+/// With a bug or a full disk at every step of every change (core/testing/trial.rs).
+#[test]
+fn a_change_that_went_wrong_works_when_made_again() {
+    let changes = [
+        ("set_audio_fix", vec![json!(true)]),
+        ("set_audio_fix", vec![json!(false)]),
+        ("reapply_audio_fix", vec![]),
+    ];
+    for (rpc, args) in changes {
+        let new = async || {
+            let console = Console::new();
+            if args != [json!(true)] {
+                console.call("set_audio_fix", &[json!(true)]).await.unwrap();
+            }
+            console
+        };
+        run(every_trouble(
+            &format!("{rpc} {args:?}"),
+            new,
+            |console| &console.env,
+            async |console| {
+                let op = console.op(Kind::Work).0;
+                console.audio.call(op, rpc, args.clone()).await
+            },
+            async |console| {
+                let look = console.op(Kind::Work).0;
+                console.audio.look(look).await.unwrap();
+                json!([console.audio.state(), console.dsps(), console.kernel()])
+            },
+        ));
+    }
 }
 
 #[test]
@@ -1066,6 +1100,37 @@ mod recalibration {
                 "{at:?} {changes:#?}"
             );
         });
+    }
+
+    /// The speakers are never left on the firmware that measures them, which does not protect them.
+    #[test]
+    fn a_calibration_that_went_wrong_protects_the_speakers_and_works_when_made_again() {
+        run(every_trouble(
+            "recalibrate_audio",
+            console,
+            |console| &console.env,
+            async |console| {
+                // the tests' clock stands still, and a copy is named by its second
+                let copies = console.root.0.join(backups::FOLDER);
+                let _ = std::fs::remove_dir_all(copies);
+                if console.audio.state()["audio_calibration_available"] == false {
+                    // the last look at the amplifiers failed; what the refusal asks for
+                    console.call("reapply_audio_fix", &[]).await.unwrap();
+                }
+                console.play(true);
+                let op = console.op(Kind::Work).0;
+                console.audio.call(op, "recalibrate_audio", vec![]).await
+            },
+            async |console| {
+                assert_eq!(console.dsps(), [(true, 0); 2]);
+                let ran = console.changes();
+                let last = |text: &str| ran.iter().rposition(|line| line.contains(text));
+                assert!(last("--user stop") <= last(START), "no sound: {ran:#?}");
+                let look = console.op(Kind::Work).0;
+                console.audio.look(look).await.unwrap();
+                json!([console.audio.state(), console.resistances()])
+            },
+        ));
     }
 
     #[test]

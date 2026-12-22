@@ -244,10 +244,11 @@ pub async fn quietly<T>(
     work: impl Future<Output = Result<T, Error>>,
 ) -> (Result<T, Error>, Option<String>) {
     let mut silenced = Silenced::default();
-    let result = match silence(op, card, playback, &mut silenced).await {
-        Ok(()) => work.await,
-        Err(error) => Err(error),
-    };
+    let result = dk::caught_async(async {
+        silence(op, card, playback, &mut silenced).await?;
+        work.await
+    });
+    let result = result.await;
     let warning = match silenced.services {
         true => start_services(op).await.err().map(|error| shown(&error)),
         false => None,

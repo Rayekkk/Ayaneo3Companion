@@ -174,11 +174,17 @@ pub fn safe_text(text: &str, limit: usize) -> String {
 
 /// An error's text for the panel: the system's description without the path it names (the event logs the rest).
 pub fn shown(error: &Error) -> String {
+    if error.name() == PANIC {
+        return "internal error, details are in the log".into();
+    }
     match error.is_os() && error.errno().is_none() && !error.message().is_empty() {
         true => error.message().to_owned(),
         false => error.shown(),
     }
 }
+
+/// The name of `dk::panicked`: its text only points to the log.
+const PANIC: &str = "PanicException";
 
 /// Whether an error's text may be in the log: written in this plugin or DeckyKit, not the system's and not what may
 /// quote a value.
@@ -186,8 +192,8 @@ fn ours(error: &Error) -> bool {
     const FOREIGN: [&str; 4] = [
         dk::args::BAD_ARGUMENTS,
         dk::INVALID,
-        "PanicException", // dk::panicked: its text only points to Decky's log
-        "RuntimeError",   // Error::refusal: a text for the panel
+        PANIC,
+        "RuntimeError", // Error::refusal: a text for the panel
     ];
     let name = error.name();
     name == dk::fs::UNSAFE_PATH || !(error.is_os() || FOREIGN.contains(&name))

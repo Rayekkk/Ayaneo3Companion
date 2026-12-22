@@ -67,7 +67,8 @@ pub async fn calibrate(op: &Op, time: &str, sha256: &'static str) -> Outcome {
                 warnings.extend(warning);
                 Ok(measured)
             };
-            let saved = saved.await;
+            // a bug too: the speakers are not left without their protection
+            let saved = dk::caught_async(saved).await;
             if amplifiers.touched.get()
                 && let Err(error) = protect(&amplifiers).await
             {

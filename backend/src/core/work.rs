@@ -120,6 +120,8 @@ pub struct Shared {
     firmware: Gate,
     controller: Gate,
     running: [Running; Name::ALL.len()],
+    #[cfg(test)]
+    pub trial: super::testing::trial::Trial,
 }
 
 impl Shared {
@@ -203,6 +205,8 @@ impl Op {
 
     /// `Err` when a stop ends this work (never a cleanup). Call it between the steps of anything long.
     pub fn check(&self) -> Result<(), Error> {
+        #[cfg(test)]
+        self.env.shared.trial.point();
         match self.stopped() {
             true => Err(stopped()),
             false => Ok(()),
@@ -242,6 +246,8 @@ impl Op {
     /// gives a stop.
     pub fn firmware(&self) -> Result<Held<'_>, Error> {
         let held = self.env.shared.firmware(LOCK_LIMIT)?;
+        #[cfg(test)]
+        self.env.shared.trial.point();
         match self.kind == Kind::Start && self.stop.requested() {
             true => Err(stopped()),
             false => Ok(held),
@@ -265,6 +271,8 @@ impl Op {
         let counted = Counted::new(&self.env.shared, self.module);
         dk::blocking(move || {
             let _counted = counted;
+            #[cfg(test)]
+            op.env.shared.trial.thread();
             let result = work(&op);
             if let Err(error) = &result
                 && error.name() != STOPPED

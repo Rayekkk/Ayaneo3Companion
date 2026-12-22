@@ -6,6 +6,7 @@
 use super::super::control::POWERSTATION;
 use super::super::limits::{self, hardware};
 use super::*;
+use crate::core::testing::trial::every_trouble;
 
 const OFF_AND_ON: [&str; 2] = ["set_plugin_enabled", "set_advanced_tdp_control"];
 
@@ -536,4 +537,67 @@ fn a_preset_name_with_other_values_is_a_custom_target() {
         "silent",
     );
     assert_eq!(target, [20_000, 30_000, 35_000]);
+}
+
+/// With a bug or a full disk at every step of every change (core/testing/trial.rs).
+#[test]
+fn a_change_that_went_wrong_works_when_made_again() {
+    let changes = [
+        (
+            "apply_tdp",
+            json!([20_000, 22_000, 25_000, "", "custom", null, false]),
+        ),
+        (
+            "apply_tdp",
+            json!([20_000, 22_000, 25_000, "7", "custom", null, false]),
+        ),
+        ("set_plugin_enabled", json!([false])),
+        ("set_advanced_tdp_control", json!([true])),
+        ("set_cpu_boost", json!([true, "", false, null, false])),
+        ("set_epp", json!(["204", "7", false, null, false])),
+        (
+            "set_game_ac_profile",
+            json!(["7", 25_000, 28_000, 35_000, true, "custom", false]),
+        ),
+        ("set_game_profile_active", json!(["7", false])),
+        ("delete_game_profile", json!(["7"])),
+        ("reapply", json!([])),
+    ];
+    let one = |rpc: &'static str, args: Value| {
+        let profile =
+            json!({"7": {"spl": 15000, "sppt": 18000, "fppt": 25000, "preset": "custom"}});
+        let new = async || {
+            let bench = Bench::new().with(profile.clone()).ready().await;
+            bench.play("7");
+            bench.call("set_active_app", json!(["7"])).await;
+            bench.wrote();
+            bench
+        };
+        run(every_trouble(
+            &format!("{rpc} {args}"),
+            new,
+            |bench| &bench.env,
+            async |bench| bench.answer(rpc, args.clone()).await,
+            async |bench| {
+                bench.pass_after(10).await;
+                let settings = bench.call("get_settings", json!([])).await;
+                let game = bench.call("get_game_profile", json!(["7"])).await;
+                let (file, smu) = (bench.file(), bench.state().smu);
+                for key in ["enabled", "spl", "active_spl", "cpu_boost_enabled", "epp"] {
+                    assert_eq!(settings[key], file["settings"][key], "{key}");
+                }
+                assert_eq!(
+                    game["active"],
+                    !file["game_profiles"]["7"].is_null(),
+                    "{game}"
+                );
+                json!([settings, game, file, smu, bench.cpu()])
+            },
+        ));
+    };
+    std::thread::scope(|scope| {
+        for (rpc, args) in changes {
+            scope.spawn(move || one(rpc, args));
+        }
+    });
 }
