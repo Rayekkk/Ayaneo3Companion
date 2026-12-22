@@ -95,7 +95,7 @@ test('eight points in percent, stop/deadband, dirty scopes, CAS/failures/late re
   label(st,'Curve').props.onChange({data:'global'});st=simple.render();
   button(st,'Full screen curve editor').props.onClick();st=simple.render();
   const fm=simple.getModal(),editor=harness(simple.getState());
-  const fullPropsTemplates={fullscreen:true,initialEditor:fm.node.props.initial,onEditorChange:fm.node.props.onResult};
+  const fullPropsTemplates={fullscreen:true,initialEditor:fm.node.props.children.props.initial,onEditorChange:fm.node.props.children.props.onResult};
   editor.render(fullPropsTemplates);await flush();let et=editor.render(fullPropsTemplates);
   find(et,n=>n.type==='Dropdown'&&n.props.menuLabel==='Starting curve').props.onChange({data:'balanced'});et=editor.render(fullPropsTemplates);
   find(et,n=>n.type===editor.exports.CurveGraph).props.edit(1,59,0);et=editor.render(fullPropsTemplates);
@@ -357,6 +357,77 @@ test('eight points in percent, stop/deadband, dirty scopes, CAS/failures/late re
     assert.match(check(),/unsaved curve changes are lost/,'an unsaved curve makes leaving ask first');
     button(t,'Discard changes').props.onClick();t=g.render(props);assert.equal(check(),null,'discarded: nothing to ask');
     g.unmount();assert.equal(check,null,'an unmounted page leaves no check behind');}
+});
+
+// The graph of the page or of the editor, and a change of its first point's speed.
+const graph=(h,tree)=>find(tree,n=>n.type===h.exports.CurveGraph).props;
+test('a curve that was saved although the fan refused it locks no draft', async () => {
+  for (const late of [false,true]) {
+    const h=harness({...initial,settings:{...initial.settings,enabled:true}});h.render();await flush();let tree=h.render();
+    graph(h,tree).edit(1,30,0);tree=h.render();
+    label(tree,'Curve').props.onChange({data:'silent'});tree=h.render();
+    graph(h,tree).edit(1,35,0);tree=h.render();
+    const sent=json(graph(h,tree).curve);
+    h.failSave(true);button(tree,'Assign curve to Silent').props.onClick();await flush();h.failSave(false);tree=h.render();
+    h.foreign(s=>{s.settings.presets.silent=sent;s.settings.enabled=false;s.settings.revision+=2;s.error='The fan refused the curve.';});
+    if(late){graph(h,tree).edit(1,40,0);h.render();}
+    h.poll();await flush();tree=h.render();
+    assert.equal(button(tree,'Assign curve to Silent').props.disabled,!late,'what is saved is no draft');
+    if(!late){graph(h,tree).edit(1,40,0);tree=h.render();}
+    button(tree,'Assign curve to Silent').props.onClick();await flush();tree=h.render();
+    assert.equal(h.getState().settings.presets.silent[0][1],40,'it can be edited and saved again');
+    label(tree,'Curve').props.onChange({data:'global'});tree=h.render();
+    assert.equal(graph(h,tree).curve[0][1],30);
+    button(tree,'Save global curve').props.onClick();await flush();
+    assert.equal(h.getState().settings.global_curve[0][1],30,'the draft of another curve is not locked either');h.unmount();
+  }
+});
+test('a curve changed elsewhere refuses only its own draft', async () => {
+  const h=harness();h.render();await flush();let tree=h.render();
+  graph(h,tree).edit(1,30,0);tree=h.render();
+  label(tree,'Curve').props.onChange({data:'silent'});tree=h.render();
+  graph(h,tree).edit(1,35,0);tree=h.render();
+  h.foreign(s=>{s.settings.global_curve[0][1]=55;s.settings.revision++;});h.poll();await flush();tree=h.render();
+  button(tree,'Assign curve to Silent').props.onClick();await flush();tree=h.render();
+  assert.equal(h.getState().settings.presets.silent[0][1],35);
+  label(tree,'Curve').props.onChange({data:'global'});tree=h.render();
+  button(tree,'Save global curve').props.onClick();await flush();tree=h.render();
+  assert.match(button(tree,'Save global curve').props.description,/CAS revision/);
+  assert.equal(h.getState().settings.global_curve[0][1],55,'what somebody else saved stays');h.unmount();
+});
+test('a draft stays saveable when Fan Control turns itself off around the full screen editor', async () => {
+  const on={...initial,settings:{...initial.settings,enabled:true}};
+  const off=s=>{s.settings.enabled=false;s.settings.revision++;s.error='Fan watchdog stopped.';};
+  const open=async h=>{button(h.render(),'Full screen curve editor').props.onClick();h.render();
+    const {props:shown}=h.getModal().node.props.children,dialog=harness(h.getState());
+    const props={fullscreen:true,initialEditor:shown.initial,onEditorChange:shown.onResult};
+    return{dialog,view:()=>dialog.render(props)};};
+  const saveAll=tree=>find(tree,n=>n.type==='DialogButton'&&n.props.children==='Save global curve').props.onClick();
+  // in the editor, after a save and another edit
+  const page=harness(on);page.render();await flush();
+  const {dialog,view}=await open(page);view();await flush();
+  graph(dialog,view()).edit(1,30,0);saveAll(view());await flush();
+  graph(dialog,view()).edit(1,35,0);view();
+  dialog.foreign(off);dialog.poll();await flush();view();
+  page.foreign(s=>Object.assign(s,dialog.getState()));page.getModal().Close();page.render();await flush();
+  assert.equal(graph(page,page.render()).curve[0][1],35);
+  button(page.render(),'Save global curve').props.onClick();await flush();
+  assert.equal(page.getState().settings.global_curve[0][1],35);page.unmount();dialog.unmount();
+  // before the page has read of it
+  const early=harness(on);early.render();await flush();graph(early,early.render()).edit(1,30,0);early.render();
+  early.foreign(off);
+  const late=await open(early);late.view();await flush();
+  saveAll(late.view());await flush();
+  assert.equal(late.dialog.getState().settings.global_curve[0][1],30);early.unmount();late.dialog.unmount();
+});
+test('an answer that comes before the first change is drawn does not undo it', async () => {
+  for (const change of [(h,tree)=>graph(h,tree).edit(1,30,0),(h,tree)=>label(tree,'Starting curve').props.onChange({data:'silent'})]) {
+    const h=harness();h.render();await flush();const tree=h.render();
+    h.poll();change(h,tree);await flush();
+    const drawn=h.render();
+    assert.notDeepEqual(json(graph(h,drawn).curve),curve);
+    assert.equal(button(drawn,'Save global curve').props.disabled,false);h.unmount();
+  }
 });
 
 test('turning off curve assignments discards drafts of other scopes', async () => {

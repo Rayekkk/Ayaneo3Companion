@@ -55,6 +55,7 @@ Each with the test that fails on its behaviour, or the case that shows it.
 | An uninstall left the chosen FF Gain when the controller did not answer. | The original one is written on its own. | `an_uninstall_gives_the_gain_back_whatever_the_controller_says` |
 | An EDID that could not be opened was not tried again until it changed. | It is, and the log says why. | `an_edid_that_could_not_be_read_is_tried_again` |
 | Every failed fan reading was shown as another app that controls the fan. | A fan program that was found is (state `foreign_owner`), and a manual speed as before; a failed reading is not. | `the_fan_of_another_program_is_left_alone`, `tests/fan.test.cjs` |
+| A curve that was saved although the fan refused it, a change of another curve or a fault during the full-screen editor left unsaved curves that could not be saved any more. | Only a change of the same curve elsewhere refuses the save. | `tests/fan.test.cjs` |
 | The panel reported no further game after a report without an answer. | It gives up after 20 s. | `tests/tdp.test.cjs` |
 | The restart of Gaming Mode and the change of the EDID did not ask for the console. | They do. | `another_console_or_no_user_gets_nothing` |
 

@@ -55,6 +55,8 @@ const ordered = (operation: () => Promise<FanState>) => {
   return result;
 };
 const clone = (curve: Curve): Curve => curve.map(([t, p]) => [t, p]);
+const same = (a: Curve | null | undefined, b: Curve | null | undefined) => JSON.stringify(a) === JSON.stringify(b);
+const ownCurve = ({settings}: FanState, scope: string) => (scope === "global" ? settings.global_curve : settings.presets[scope]) ?? null;
 const EDIT_STEPS = [1,2,5,10];
 const fanReadingLabel = (state?: FanState, now = Date.now()) => {
   const r = state?.readings;
@@ -124,7 +126,10 @@ export const CurveGraph: FC<{curve: Curve; selected: number; status: FanState; d
   </Graph>;
 };
 
-type EditorDraft = {curve: Curve; dirty: boolean; revision: number};
+// `base` is the saved curve the draft started from, null for a preset without its own, and `sent` the last one whose save
+// failed: it may be stored all the same. While the saved curve is one of them, nobody else changed it.
+type Origin = {revision: number; base: Curve | null; sent?: Curve | null};
+type EditorDraft = Origin & {curve: Curve; dirty: boolean};
 type EditorSnapshot = {scope: string; selected: number; drafts: Record<string, EditorDraft>; step: number};
 // The dialog's body is the page's full-screen layout, with its own reads while the QAM page waits behind it.
 const FullEditor: FC<{initial: EditorSnapshot; onResult: (result: EditorSnapshot) => void; onClosed: () => void; closeModal?: () => void}> =
@@ -167,23 +172,36 @@ export const FanPage: FC<{viewVisible?: boolean; isViewVisible?: () => boolean; 
   const [readError, setReadError] = useState("");
   const startingSince = useRef<number | null>(null);
   const [readingNow, setReadingNow] = useState(Date.now());
-  const dirtyRef = useRef(false), mounted = useRef(false), baseRevision = useRef(0);
+  const dirtyRef = useRef(false), mounted = useRef(false), origin = useRef<Origin>({revision:0,base:null});
   const mutationEpoch = useRef(0), busyRef = useRef(false), acceptedRevision = useRef(-1);
   const scopeRef = useRef(scope);
   const statusRef = useRef<FanState | null>(null);
   scopeRef.current = scope; dirtyRef.current = dirty;
+  // The refs at once, so that an answer that comes before the next render does not miss a change.
+  const show = (curve: Curve, changed: boolean) => {
+    draftRef.current=clone(curve);setDraft(draftRef.current);dirtyRef.current=changed;setDirty(changed);
+  };
+  const stash = () => {
+    if (draftRef.current) drafts.current[scopeRef.current]={...origin.current,curve:clone(draftRef.current),dirty:dirtyRef.current};
+  };
+  /** Show the draft of this curve, or without one the saved curve. */
+  const load = (key: string, state: FanState) => {
+    const entry=drafts.current[key];
+    if (entry?.dirty) {show(entry.curve,true);origin.current={revision:entry.revision,base:entry.base,sent:entry.sent};return;}
+    show(state.settings.presets[key] ?? state.settings.global_curve,false);
+    origin.current={revision:state.settings.revision,base:ownCurve(state,key)};
+  };
   const accept = (next: FanState) => {
     if (!mounted.current) return;
     if (next.settings.revision < acceptedRevision.current) return;
     acceptedRevision.current = next.settings.revision;
-    // A revision bump that changed no curve (a fault turning it off, a failed enable) must
-    // not leave unsaved drafts refused as "changed elsewhere": move them to the new revision.
-    const prior = statusRef.current;
-    if (prior && next.settings.revision !== prior.settings.revision
-        && JSON.stringify([prior.settings.global_curve, prior.settings.presets])
-          === JSON.stringify([next.settings.global_curve, next.settings.presets])) {
-      if (baseRevision.current === prior.settings.revision) baseRevision.current = next.settings.revision;
-      for (const entry of Object.values(drafts.current)) if (entry.revision === prior.settings.revision) entry.revision = next.settings.revision;
+    if (dirtyRef.current) stash();
+    // Another curve, a fault or a switch changes the revision too: only a draft whose own curve somebody else changed
+    // stays on the old one, and its save is refused.
+    for (const [key, entry] of Object.entries(drafts.current)) {
+      const saved=ownCurve(next,key);
+      if (same(saved,entry.curve)) entry.dirty=false;
+      else if (same(saved,entry.base) || same(saved,entry.sent)) {entry.base=saved;entry.revision=next.settings.revision;}
     }
     statusRef.current = next;
     setReadError("");
@@ -192,14 +210,10 @@ export const FanPage: FC<{viewVisible?: boolean; isViewVisible?: () => boolean; 
       // Without assignments only the global curve can be edited, so drafts of the other scopes are abandoned.
       for (const key of Object.keys(drafts.current)) if (key !== "global") delete drafts.current[key];
       if (scopeRef.current !== "global") {
-        scopeRef.current="global";setScope("global");setSelected(0);dirtyRef.current=false;setDirty(false);
+        scopeRef.current="global";setScope("global");setSelected(0);
       }
     }
-    if (!dirtyRef.current) {
-      const stored = drafts.current[scopeRef.current];
-      if (stored?.dirty) {setDraft(clone(stored.curve));baseRevision.current=stored.revision;dirtyRef.current=true;setDirty(true);}
-      else {setDraft(clone(next.settings.presets[scopeRef.current] ?? next.settings.global_curve));baseRevision.current=next.settings.revision;}
-    }
+    load(scopeRef.current,next);
   };
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; modal.current?.Close();modal.current=null; }; }, []);
   useEffect(() => {
@@ -209,7 +223,7 @@ export const FanPage: FC<{viewVisible?: boolean; isViewVisible?: () => boolean; 
   }, []);
   useEffect(() => {
     if (!draft) return;
-    drafts.current[scope]={curve:clone(draft),dirty,revision:baseRevision.current};
+    stash();
     onEditorChange?.({scope,selected,drafts:JSON.parse(JSON.stringify(drafts.current)),step});
   }, [draft,dirty,scope,selected,step]);
   useEffect(() => {
@@ -235,24 +249,21 @@ export const FanPage: FC<{viewVisible?: boolean; isViewVisible?: () => boolean; 
     void poll();
     return () => { cancelled = true; if (timer !== undefined) clearTimeout(timer); };
   }, [visible]);
-  const mutate = async (operation: () => Promise<FanState>, control: string, saved=false) => {
+  /** `sent`: the curve this saves, null to follow the global one. */
+  const mutate = async (operation: () => Promise<FanState>, control: string, sent?: Curve | null) => {
     if (busyRef.current) return;
     busyRef.current = true; mutationEpoch.current += 1;
     setBusy(true); setFailed(null);
-    const committedRevision = saved ? baseRevision.current : undefined;
+    const saved = sent !== undefined;
     try {
       const next = await ordered(operation);
       if (mounted.current) {
-        if (saved) {
-          for (const entry of Object.values(drafts.current)) {
-            if (entry.revision === committedRevision) entry.revision = next.settings.revision;
-          }
-          dirtyRef.current = false; setDirty(false); delete drafts.current[scopeRef.current];
-        }
+        if (saved) { dirtyRef.current = false; delete drafts.current[scopeRef.current]; }
         accept(next);
         if (saved) notify("Curve saved.");
       }
     } catch (e) {
+      if (saved) origin.current.sent = sent;
       if (mounted.current) { setFailed({control, text: errorText(e)}); notify(errorText(e)); }
     }
     finally { busyRef.current = false; if (mounted.current) setBusy(false); }
@@ -263,54 +274,35 @@ export const FanPage: FC<{viewVisible?: boolean; isViewVisible?: () => boolean; 
     : <PanelSection>{readError ? infoRow("Fan Control unavailable", readError) : <PanelSectionRow><Spinner /></PanelSectionRow>}</PanelSection>}</div>;
   const limits = status.limits;
   const edit = (axis: 0 | 1, value: number, point=selected) => {
-    if (busyRef.current || point===7 && axis===0) return;
-    setDraft(previous => previous && editPoint(previous,point,axis,value,limits));dirtyRef.current=true;setDirty(true);
+    if (busyRef.current || !draftRef.current || point===7 && axis===0) return;
+    show(editPoint(draftRef.current,point,axis,value,limits),true);
   };
   const choose = (next: string) => {
     if (busyRef.current || next!=="global" && !status.settings.assign_tdp_presets) return;
-    drafts.current[scope]={curve:clone(draft),dirty:dirtyRef.current,revision:baseRevision.current};
+    stash();
     setScope(next); scopeRef.current = next; setSelected(0);
-    const stored=drafts.current[next];const changed=!!stored?.dirty;
-    setDirty(changed);dirtyRef.current=changed;
-    setDraft(clone(changed ? stored.curve : status.settings.presets[next] ?? status.settings.global_curve));
-    baseRevision.current=changed ? stored.revision : status.settings.revision;setFailed(null);
+    load(next,status);setFailed(null);
   };
-  const discard = () => {delete drafts.current[scope];dirtyRef.current=false;setDirty(false);
-    setDraft(clone(status.settings.presets[scope] ?? status.settings.global_curve));baseRevision.current=status.settings.revision;};
+  const discard = () => {delete drafts.current[scope];load(scope,status);};
   const assignmentMode = !!status.settings.assign_tdp_presets;
   const matchingTemplate=Object.entries(status.templates ?? {}).find(([,points])=>points.length===draft.length && points.every(([t,p],i)=>t===draft[i][0] && p===draft[i][1]))?.[0] ?? "";
   const templateOptions=[...(!matchingTemplate ? [{data:"",label:"Edited curve"}] : []),...Object.keys(status.templates ?? {}).map(name=>({data:name,label:title(name)}))];
   const applyTemplate = (name: string) => {
     const points=status.templates?.[name];if(busyRef.current || !points)return;
-    setDraft(clone(points));setSelected(0);dirtyRef.current=true;setDirty(true);
+    show(points,true);setSelected(0);
     notify(`${title(name)} loaded. Save to use it.`);
   };
-  // Drafts based on `expected` stay saveable after this UI's own settings-only change.
-  const rebase = (expected: number, revision: number) => {
-    if(baseRevision.current===expected)baseRevision.current=revision;
-    for(const entry of Object.values(drafts.current))if(entry.revision===expected)entry.revision=revision;
-  };
-  const switchAssignments = (enabled: boolean) => {
-    const expected=status.settings.revision;
-    void mutate(async()=>{const next=await saveAssignments(enabled,expected);rebase(expected,next.settings.revision);return next;},"assign");
-  };
-  const curvesOf = (state: FanState) => JSON.stringify([state.settings.global_curve,state.settings.presets]);
-  const toggle = (enabled: boolean) => {
-    const expected=status.settings.revision, curves=curvesOf(status);
-    void mutate(async()=>{const next=await setEnabled(enabled);
-      // fan_set_enabled has no expected revision: rebase only when its own +1 is the sole change.
-      if(next.settings.revision===expected+1 && curvesOf(next)===curves)rebase(expected,next.settings.revision);
-      return next;},"enabled");
-  };
+  const switchAssignments = (enabled: boolean) => void mutate(()=>saveAssignments(enabled,status.settings.revision),"assign");
+  const toggle = (enabled: boolean) => void mutate(()=>setEnabled(enabled),"enabled");
   const openFull = () => {
     if (busyRef.current || fullscreen) return;
-    drafts.current[scope]={curve:clone(draft),dirty:dirtyRef.current,revision:baseRevision.current};
+    stash();
     const initial={scope,selected,drafts:JSON.parse(JSON.stringify(drafts.current)),step};
     setModalOpen(true);
     modal.current=openWindow("Fan Control",close => <FullEditor initial={initial} closeModal={close} onClosed={() => setModalOpen(false)}
       onResult={result=>{if(!mounted.current)return;drafts.current=result.drafts;setScope(result.scope);scopeRef.current=result.scope;
         setSelected(result.selected);setStep(result.step);const entry=result.drafts[result.scope];
-        if(entry){setDraft(clone(entry.curve));setDirty(entry.dirty);dirtyRef.current=entry.dirty;baseRevision.current=entry.revision;}}} />,
+        if(entry){const {curve,dirty,...rest}=entry;show(curve,dirty);origin.current=rest;}}} />,
       {strTitle:"Fan curve editor",bNeverPopOut:true,fnOnClose:()=>{modal.current=null;if(mounted.current)setModalOpen(false);}});
   };
   const curveOptions=["global",...status.presets].map(p=>({data:p,label:`${title(p)}${p!=="global" && !status.settings.presets[p] ? " · inherits global" : ""}${drafts.current[p]?.dirty ? " · unsaved" : ""}`}));
@@ -318,8 +310,8 @@ export const FanPage: FC<{viewVisible?: boolean; isViewVisible?: () => boolean; 
   const graph=<CurveGraph curve={draft} selected={selected} status={status} disabled={busy} fullscreen={fullscreen}
     step={step} select={setSelected} edit={edit} />;
   const saveDisabled=busy || (!dirty && !status.needs_curve_review && (scope==='global' || !!status.settings.presets[scope]));
-  const save=()=>void mutate(()=>saveCurve(scope,clone(draft),baseRevision.current),"save",true);
-  const useGlobal=()=>void mutate(()=>saveCurve(scope,null,baseRevision.current),"save",true);
+  const saveAs=(curve: Curve | null)=>void mutate(()=>saveCurve(scope,curve,origin.current.revision),"save",curve);
+  const save=()=>saveAs(clone(draft)), useGlobal=()=>saveAs(null);
   const now=Math.max(readingNow,Date.now());
   // Time spent in "Starting your curve…", for the stuck hint after 30 s.
   const starting=status.supported && status.settings.enabled && !status.error && !status.telemetry?.active;

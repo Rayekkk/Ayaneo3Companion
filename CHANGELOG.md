@@ -75,6 +75,8 @@ All notable changes to AYANEO 3 Companion, newest first.
   that does not work at once is tried again for almost a minute.
 - Fan Control is blocked only by a fan controller that is actually running, not by a program that merely mentions one
   in its arguments, such as a log viewer or `systemctl status`; `python -m hhd` is now recognised too.
+- An unsaved curve can always be saved unless that same curve was changed elsewhere; an error of the fan or a change of
+  another curve no longer blocks it.
 - Turning **Assign curves to TDP presets** off discards unsaved drafts of the preset curves; only the global curve's
   draft is kept.
 
