@@ -474,7 +474,7 @@ pub fn give_back(op: &Op, desk: &Desk, buttons: bool) -> Result<(), Error> {
     }
     done?;
     // of a change that could not be taken back; now it is, and what the controller gets later is not ours to undo
-    if baseline.is_some() && saved("controller").is_none() {
+    if baseline.is_some() && Owned::of(saved("controller").as_ref()) != Owned::Everything {
         op.env.saved.update(&[("controller_baseline", None)])?;
     }
     Ok(())

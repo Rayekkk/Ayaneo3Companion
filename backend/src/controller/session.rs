@@ -47,6 +47,20 @@ pub enum Owned {
     Everything,
 }
 
+impl Owned {
+    /// By `controller` in settings.json.
+    pub fn of(saved: Option<&Value>) -> Self {
+        let fields = saved.and_then(Value::as_object);
+        let has = |key: &str| fields.is_some_and(|fields| fields.contains_key(key));
+        let look = ["vibration", "rgb_mode", "color", "brightness"];
+        match look.into_iter().any(has) {
+            true => Self::Everything,
+            false if has("ff_gain") => Self::Gain,
+            false => Self::Nothing,
+        }
+    }
+}
+
 /// What the panel shows, and the choices in force.
 #[derive(Default)]
 pub struct State {
@@ -106,18 +120,7 @@ impl State {
 
     /// What of `config` goes to settings.json, and `controller_baseline` there.
     pub fn load(&mut self, saved: Option<&Value>, baseline: Option<&Value>) {
-        let fields = saved.and_then(Value::as_object);
-        let has = |key: &str| fields.is_some_and(|fields| fields.contains_key(key));
-        self.owned = if ["vibration", "rgb_mode", "color", "brightness"]
-            .iter()
-            .any(|key| has(key))
-        {
-            Owned::Everything
-        } else if has("ff_gain") {
-            Owned::Gain
-        } else {
-            Owned::Nothing
-        };
+        self.owned = Owned::of(saved);
         self.known = self.owned == Owned::Everything;
         self.config = saved.map(Config::saved).unwrap_or_default();
         let baseline = baseline.filter(|found| found.is_object() && !self.known);

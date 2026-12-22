@@ -186,15 +186,25 @@ fn what_the_controller_had_survives_a_change_that_could_not_be_taken_back() {
 #[test]
 fn an_original_without_a_choice_is_given_back_once() {
     run(async {
-        for (deaf, kept) in [(vec![0x08, 0x09], true), (vec![], false)] {
-            let console = Console::saved(json!({"controller_baseline": red().json()}));
+        for (chosen, deaf, kept) in [
+            (json!(null), vec![0x08, 0x09], true),
+            (json!(null), vec![], false),
+            (json!({"ff_gain": 40}), vec![], false),
+            (json!({"ff_gain": 40, "color": "00ff00"}), vec![], true),
+        ] {
+            let mut saved = json!({"controller_baseline": red().json(), "controller": chosen});
+            if chosen.is_null() {
+                saved.as_object_mut().unwrap().remove("controller");
+            }
+            let console = Console::saved(saved);
+            let answers = deaf.is_empty();
             console.firmware.lock().deaf = deaf;
             let end = console.op(Kind::Cleanup);
             let done = console.controller.uninstall(end).await;
-            assert_eq!(done.is_err(), kept);
-            assert_eq!(console.shows(&red()), !kept);
+            assert_eq!(done.is_ok(), answers, "{chosen}");
+            assert_eq!(console.shows(&red()), answers, "{chosen}");
             let baseline = &console.settings()["controller_baseline"];
-            assert_eq!(baseline.is_null(), !kept);
+            assert_eq!(baseline.is_null(), !kept, "{chosen}");
         }
     });
 }
@@ -345,7 +355,7 @@ fn an_uninstall_gives_the_gain_back_whatever_the_controller_says() {
             (baseline.clone(), true, true),
             (baseline, false, false),
             (gain_alone.clone(), true, true),
-            (gain_alone, false, true),
+            (gain_alone.clone(), false, true),
         ] {
             let case = format!("{settings} {answers}");
             let console = Console::saved(settings.clone());
@@ -358,7 +368,8 @@ fn an_uninstall_gives_the_gain_back_whatever_the_controller_says() {
             let given = console.controller.uninstall(end).await;
             assert_eq!(given.is_ok(), done, "{case}: {given:?}");
             assert_eq!(console.gain(), Some(65535), "{case}");
-            assert_eq!(console.settings(), settings, "the choice stays");
+            let kept = if done { &gain_alone } else { &settings };
+            assert_eq!(console.settings(), *kept, "the choice stays");
         }
     });
 }
