@@ -392,6 +392,94 @@ fn a_profile_turned_off_is_kept_and_applied_by_nothing() {
     });
 }
 
+/// Only a profile that is on can be changed, and its CPU settings work without RyzenAdj too. Its limits follow once
+/// something sets them again.
+#[test]
+fn a_profile_is_turned_on_and_off_where_nothing_sets_limits() {
+    for powerstation in [false, true] {
+        run(async {
+            let saved =
+                json!({"settings": global(), "inactive_game_profiles": {"7": game_with_ac()}});
+            let bench = Bench::new().saved(saved);
+            bench.charger(false);
+            bench.play("7");
+            let bench = bench.ready().await;
+            let helper = bench.helper_folder().join("ryzenadj");
+            match powerstation {
+                true => bench.state().services = Some((0, 0, "")),
+                false => {
+                    std::fs::remove_file(&helper).unwrap();
+                    bench.refusal("reapply", json!([])).await; // it is noticed
+                }
+            }
+            let caps = bench.call("get_caps", json!([])).await;
+            assert_eq!(caps["tdp_available"], false);
+            // beside PowerStation only what the user sets is written
+            let cpu = |managed: &str| if powerstation { "0 77" } else { managed }.to_owned();
+            bench.wrote();
+
+            bench
+                .call("set_game_profile_active", json!(["7", true]))
+                .await;
+            assert_eq!(bench.cpu(), cpu("1 204"));
+            let file = bench.file();
+            assert_eq!(file["inactive_game_profiles"], json!({}));
+            assert_eq!(mw(&file["game_profiles"]["7"], ""), [15, 18, 25]);
+            bench.call("set_epp", of("7", "128", false)).await;
+            assert_eq!(bench.cpu().split(' ').next_back(), Some("128"));
+
+            bench
+                .call("set_game_profile_active", json!(["7", false]))
+                .await;
+            assert_eq!(bench.file()["game_profiles"], json!({}));
+            assert_eq!(bench.file()["inactive_game_profiles"]["7"]["epp"], "128");
+            if !powerstation {
+                assert_eq!(bench.cpu(), "0 77");
+            }
+            assert_eq!(bench.limits(), [""; 0]);
+
+            bench
+                .call("set_game_profile_active", json!(["7", true]))
+                .await;
+            std::fs::write(&helper, HELPER).unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&helper, PermissionsExt::from_mode(0o755)).unwrap();
+            }
+            bench.tdp.control.inner().helper = true;
+            bench.state().services = Some((1, 0, "inactive\n"));
+            bench.pass_after(90).await;
+            assert_eq!(bench.limits(), ["15/18/25"]);
+        });
+    }
+}
+
+/// Not knowing who sets the limits, or losing RyzenAdj just now, is a failure and changes no profile.
+#[test]
+fn a_profile_stays_as_it_is_when_the_limits_only_failed() {
+    run(async {
+        let bench = playing(json!({"7": game_with_ac()}), false).await;
+        let before = bench.file();
+        let off = json!(["7", false]);
+        bench.state().services = Some((1, 1, ""));
+        let error = bench.refusal("set_game_profile_active", off.clone()).await;
+        assert!(error.starts_with("Could not verify"), "{error}");
+        bench.state().services = Some((1, 0, "inactive\n"));
+        std::fs::remove_file(bench.helper_folder().join("ryzenadj")).unwrap();
+        let error = bench.refusal("set_game_profile_active", off.clone()).await;
+        assert_eq!(error, "verified ryzenadj is unavailable");
+        assert_eq!(bench.file(), before);
+        // without it for good the CPU settings are all there is to undo
+        bench.disk_full(true);
+        let error = bench.refusal("set_game_profile_active", off).await;
+        assert!(error.ends_with("; previous target restored"), "{error}");
+        assert_eq!(bench.cpu(), "1 204");
+        bench.disk_full(false);
+        assert_eq!(bench.file(), before);
+    });
+}
+
 #[test]
 fn a_saved_profile_is_edited_without_the_hardware_and_never_the_running_games() {
     run(async {

@@ -297,9 +297,11 @@ test('unavailable TDP disables writes but exposes fresh-profile helper retry and
   const applies = count(h, 'apply_tdp');
   assert.equal(scopeMenu(view).props.disabled, false);
   chooseScope(h, 'global'); await settle(); view = h.render();
-  assert.equal(cpu(view).props.appId, '', 'without TDP the choice only picks the CPU settings');
-  assert.equal(count(h, 'set_game_profile_active'), 0);
+  assert.equal(cpu(view).props.appId, '');
+  h.responses.get_game_profile = ok({ ...profile(11), active: false });
   chooseScope(h, 'game'); await settle(); view = h.render();
+  assert.deepEqual(h.calls.filter(c => c.name === 'set_game_profile_active').map(c => Array.from(c.args)), [['111', false], ['111', true]],
+    'without TDP the profile is still turned off and on: its CPU settings run');
   assert.equal(cpu(view).props.appId, '111'); assert.equal(count(h, 'apply_tdp'), applies);
   h.defer('retry_helper'); const retry = button(view, 'Retry helper download'); retry.props.onClick(); retry.props.onClick();
   assert.equal(count(h, 'retry_helper'), 1);
@@ -361,6 +363,21 @@ test('failed profile read blocks writes and an explicit retry restores the edito
   button(view, 'Retry profile').props.onClick(); button(view, 'Retry profile').props.onClick();
   h.render(); await settle(); h.render(); await settle();
   assert.ok(field(h.render(), 'Sustained power · 22 W')); assert.ok(cpu(h.render())); h.unmount();
+});
+test('a game without a profile, or with the chosen one already on, only shows its CPU settings without TDP', async () => {
+  for (const stored of [{ exists: false }, { ...profile(11), active: false }]) {
+    const h = mount({ game: 111, firstProfile: stored, responses: { get_caps: ok(noHelper) } }); await ready(h);
+    assert.equal(scopeMenu(h.render()).props.selectedOption, 'global');
+    if (stored.exists) h.responses.get_game_profile = ok(profile(11)); // turned on elsewhere meanwhile
+    chooseScope(h, 'game'); await settle();
+    assert.equal(cpu(h.render()).props.appId, '111');
+    assert.equal(count(h, 'set_game_profile_active'), 0); h.unmount();
+  }
+  const h = mount({ game: 111, firstProfile: { ...profile(11), active: false },
+    responses: { get_caps: ok(noHelper), set_game_profile_active: { ok: false, error: 'Could not verify the owner' } } });
+  await ready(h); chooseScope(h, 'game'); await settle();
+  assert.equal(scopeMenu(h.render()).props.selectedOption, 'global');
+  assert.equal(scopeMenu(h.render()).props.description, 'Could not verify the owner'); h.unmount();
 });
 test('CPU battery and AC profile selection works without a TDP provider', async () => {
   const h = mount({ game: 222, responses: { get_caps: ok(noHelper) } });

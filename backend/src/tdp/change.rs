@@ -71,7 +71,8 @@ impl Control {
             before.cpu.epp = before.cpu.epp.take().or(found.epp);
         }
         let writes = self.inner().writes;
-        let on = flag(&state, "enabled");
+        // without RyzenAdj no limits are written, so only the CPU controls are to undo
+        let on = flag(&state, "enabled") && self.inner().helper;
         let result = match edit(state, &now).await {
             Ok(fields) => Ok(answer(Ok(()), fields)),
             Err(Halt::Refused(answer)) => Ok(answer),

@@ -323,6 +323,15 @@ impl Control {
         Ok(asked.unwrap_or_else(unknown))
     }
 
+    /// Whether this plugin sets no limits now, for a known reason; not knowing who does is none.
+    pub async fn limitless(&self, op: &Op) -> Result<bool, Error> {
+        Ok(match self.owner(op).await? {
+            Owner::Nobody => !self.inner().helper,
+            Owner::PowerStation => true,
+            Owner::Unknown(_) => false,
+        })
+    }
+
     /// Who writes the limits, and why this plugin cannot now ("" when it can), for the panel.
     pub async fn availability(&self, op: &Op) -> Result<(&'static str, String), Error> {
         const OURS: &str = "RyzenAdj";

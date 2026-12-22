@@ -42,6 +42,7 @@ Each with the test that fails on its behaviour, or the case that shows it.
 | A color changed during a module reset was lost. | It stays. | `a_colour_changed_during_a_reset_stays` |
 | The read of the power limits was kept for 15 s in a loop of 5 s, so a limit the firmware cut after a charger change could stay. | Each look reads anew; a wake gets the same four looks. | `each_pass_sees_the_drift_*`, `a_charger_change_and_a_wake_*` |
 | A refusal before any write said that a rollback had failed. | It says only the reason. | `a_refusal_before_any_write_is_told_alone`, case `tdp-without-the-helper` |
+| A game's profile that was turned off could not be turned on while nothing set the limits, so its CPU Boost and EPP could not be changed. | It is turned on and off for its CPU settings; the limits follow once something sets them. | `a_profile_is_turned_on_and_off_where_nothing_sets_limits`, `tests/tdp.test.cjs` |
 | The fan's backup was a fork of its guardian. | It is a program of its own. | `the_backup_is_a_program_of_its_own` |
 | A release of a fan left in manual mode that failed half-way was not finished. | It is. | `a_release_at_the_start_that_fails_is_finished` |
 | Any program with the name of a fan controller in its arguments blocked Fan Control. | What runs counts, not what is mentioned. | `a_fan_controller_is_known_by_what_runs_*` |

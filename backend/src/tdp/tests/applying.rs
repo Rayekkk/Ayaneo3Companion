@@ -158,6 +158,9 @@ fn a_refusal_before_any_write_is_told_alone() {
                 ("delete_game_profile", json!(["7"])),
                 ("reapply", json!([])),
             ] {
+                if rpc == "set_game_profile_active" && text == POWERSTATION {
+                    continue; // its CPU settings can be turned off all the same
+                }
                 assert_eq!(bench.refusal(rpc, args).await, text, "{rpc}");
             }
             assert_eq!(bench.limits(), [""; 0]);

@@ -421,7 +421,16 @@ impl Control {
                 self.profile_for(op, &mut state, &mut profiles, app, None)
                     .await?;
             }
-            self.follow(op, state, profiles, inactive, app, now).await
+            let runs = flag(&state, "enabled") && now.game == app;
+            if !runs || !self.limitless(op).await? {
+                return self.follow(op, state, profiles, inactive, app, now).await;
+            }
+            // a profile has CPU settings too; its limits follow once something sets them again
+            let cpu = Plan::of(&state, &profiles, now).cpu;
+            self.apply_cpu(op, &cpu).await?;
+            self.save_all(op, state, profiles, inactive).await?;
+            self.inner().pending.get_or_insert("game");
+            Ok(Value::Null)
         };
         let result = self.change(op, edit).await;
         let event = match on {
@@ -445,13 +454,23 @@ impl Control {
         if flag(&state, "enabled") && now.game == app {
             self.apply_edit(op, &mut state, &profiles, now).await?;
         }
+        self.save_all(op, state, profiles, inactive).await?;
+        Ok(Value::Null)
+    }
+
+    async fn save_all(
+        &self,
+        op: &Op,
+        state: Object,
+        profiles: Object,
+        inactive: Object,
+    ) -> Result<(), Error> {
         let values = vec![
             (SETTINGS, state),
             (PROFILES, profiles),
             (INACTIVE, inactive),
         ];
-        self.save(op, values).await?;
-        Ok(Value::Null)
+        self.save(op, values).await
     }
 
     // ---- CPU Boost and EPP ----

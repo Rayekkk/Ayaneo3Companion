@@ -56,6 +56,8 @@ All notable changes to AYANEO 3 Companion, newest first.
   power source keeps its own selection.
 - A failed preset no longer discards an unsaved Custom draft; it is dropped only once a preset really replaces it.
 - Turning **Separate boost limits** off shows the saved limits instead of an unsaved Custom draft.
+- While PowerStation runs or `ryzenadj` is missing, **Settings for** a game turns its own profile on and off again, so
+  its CPU Boost and energy preference can be changed.
 - Deleting a game profile is disabled while the `ryzenadj` helper is unavailable, with the reason shown.
 - TDP presets, **Apply**, **Separate boost limits** and profile deletion are disabled while a CPU Boost or energy
   preference change is still being saved.
