@@ -379,6 +379,14 @@ test('a game without a profile, or with the chosen one already on, only shows it
   assert.equal(scopeMenu(h.render()).props.selectedOption, 'global');
   assert.equal(scopeMenu(h.render()).props.description, 'Could not verify the owner'); h.unmount();
 });
+test('Global turns off a profile that a CPU change made while the page was open, without TDP', async () => {
+  const h = mount({ game: 111, firstProfile: { exists: false }, responses: { get_caps: ok(noHelper) } }); await ready(h);
+  chooseScope(h, 'game'); await settle(); h.render();
+  h.responses.get_game_profile = ok(profile(11)); // as the backend keeps it from the first CPU change on
+  chooseScope(h, 'global'); await settle();
+  assert.deepEqual(h.calls.filter(c => c.name === 'set_game_profile_active').map(c => Array.from(c.args)), [['111', false]]);
+  assert.equal(scopeMenu(h.render()).props.selectedOption, 'global'); h.unmount();
+});
 test('CPU battery and AC profile selection works without a TDP provider', async () => {
   const h = mount({ game: 222, responses: { get_caps: ok(noHelper) } });
   let view = await ready(h);
