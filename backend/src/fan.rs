@@ -86,7 +86,7 @@ trait Hardware: Send + Sync {
 
 /// One session of the guardian.
 trait Watchdog: Send + Sync {
-    /// Returns when it is ready; a guardian that did not get ready never set a speed.
+    /// Returns when it is ready; one that did not get ready set no speed, but may have left an old one in place.
     fn start(&self) -> Result<(), Error>;
     /// Take what it reported.
     fn pump(&self) -> Result<(), Error>;
@@ -370,6 +370,7 @@ impl Control {
                 }
                 Err(error) => error,
             };
+            let unstarted = self.client().is_none();
             let (outcome, reason) = self.end_session(&op, error).await;
             if self.closing.get() {
                 return Ok(()); // a stop never changes the saved choice
@@ -395,6 +396,9 @@ impl Control {
                     _ => format!("Fan Control kept failing and was turned off: {reason}"),
                 };
                 self.save_off(&op, reason).await;
+                if unstarted {
+                    self.release_unstarted(&op).await;
+                }
                 return Ok(());
             }
             let note = match outcome.as_str() {
@@ -476,10 +480,20 @@ impl Control {
         released
     }
 
-    /// How a session that failed with `error` counts, and why; by then the firmware has the fan, or it is a fault.
+    /// A start that failed may not have got rid of an old duty, and with the fan off nothing else would: one more try.
+    async fn release_unstarted(&self, op: &Op) {
+        if let Err(error) = self.release_leftover(op, false, "start_failed").await {
+            let error = shown(&error);
+            let text = format!(" Leftover fan override release failed: {error}");
+            self.now.borrow_mut().error.push_str(&text);
+        }
+    }
+
+    /// How a session that failed with `error` counts, and why; by then the firmware has the fan, or it is a fault. Not
+    /// so after a start that failed: an old duty may still be set ([`Self::release_unstarted`]).
     async fn end_session(&self, op: &Op, error: Error) -> (String, String) {
         let Some(client) = self.client() else {
-            // a start that failed never set a speed
+            // a start that failed: there is no session to end
             return (outcome_of(&error).into(), shown(&error));
         };
         let text = |state: &Map<String, Value>, key: &str| {
@@ -514,7 +528,7 @@ impl Control {
         )
     }
 
-    /// The fan is proven to be with the firmware and stays there, also when that cannot be saved.
+    /// The fan stays off from now on, also when that cannot be saved.
     async fn save_off(&self, op: &Op, mut reason: String) {
         let off = self.revised(|settings| settings.enabled = false);
         self.forget_applied();
@@ -640,19 +654,23 @@ impl Control {
         op.blocking(move |_| Ok(hardware.last_session())).await
     }
 
-    /// Give the fan back when a duty is set that nobody holds and that is surely ours. Another fan tool (such as a
-    /// plugin, which the look at the processes cannot tell) must not lose its own.
+    /// Give the fan back when a duty is set that nobody holds and that is surely ours, or when one that is ours may
+    /// still be set because the fan cannot be read. Another fan tool (such as a plugin, which the look at the processes
+    /// cannot tell) must not lose its own.
     async fn release_leftover(&self, op: &Op, legacy: bool, stage: &str) -> Result<(), Error> {
         let seen = self.read_automatic(op).await?;
-        if seen.pointer("/ownership/state") != Some(&json!("external_override")) {
+        let state = seen.pointer("/ownership/state").and_then(Value::as_str);
+        if matches!(state, Some("firmware_auto" | "foreign_owner")) {
             return Ok(());
         }
         let last = self.last_session(op).await?;
         let ours = !last.is_empty() && last.get("automatic") != Some(&json!(true));
         if !legacy && !ours {
-            op.event("foreign_override_left")
-                .with(Key::Stage, stage)
-                .log();
+            if state == Some("external_override") {
+                op.event("foreign_override_left")
+                    .with(Key::Stage, stage)
+                    .log();
+            }
             return Ok(());
         }
         self.release_orphan(op, stage).await
@@ -782,7 +800,11 @@ impl Control {
                 let text = format!(" {}", shown(&unsaved));
                 self.now.borrow_mut().error.push_str(&text);
             }
+            let unstarted = self.client().is_none();
             self.shutdown(op).await?;
+            if unstarted {
+                self.release_unstarted(op).await;
+            }
         } else if let Err(open) = self.shutdown(op).await {
             let text = format!(" {}", shown(&open));
             self.now.borrow_mut().error.push_str(&text);

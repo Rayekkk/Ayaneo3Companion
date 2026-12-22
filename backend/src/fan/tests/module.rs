@@ -702,14 +702,15 @@ fn a_start_that_fails_waits_longer_each_time() {
         test.fake.world().starts = (0..9).map(|_| Err(retry("busy"))).collect();
         test.start().await;
         test.wait(300.0).await;
-        assert_eq!(test.did(), ["start"; 4]);
+        let all = ["start", "start", "start", "start", "look"];
+        assert_eq!(test.did(), all);
         assert_eq!(test.saved()["enabled"], false);
         // and a fault ends it at once
         let test = Test::saved_as(json!({"enabled": true}));
         test.fake.world().starts = [Err(fault("Unknown fan override."))].into();
         test.start().await;
         test.wait(300.0).await;
-        assert_eq!(test.did(), ["start"]);
+        assert_eq!(test.did(), ["start", "look"]);
         assert_eq!(test.state().await["error"], "Unknown fan override.");
     });
 }
@@ -782,7 +783,7 @@ fn what_we_left_is_released_once_at_the_start() {
             (json!({}), true, true),
             // nothing says so: another fan tool keeps its duty
             (json!({}), false, false),
-            (released, false, false),
+            (released.clone(), false, false),
         ] {
             let test = Test::new();
             test.fake.world().seen = seen("external_override", false, "");
@@ -803,19 +804,71 @@ fn what_we_left_is_released_once_at_the_start() {
 
         let test = Test::new();
         test.fake.world().seen = seen("external_override", false, "");
-        test.fake.world().last = killed;
+        test.fake.world().last = killed.clone();
         test.fake.world().starts = [Err(retry("busy"))].into();
         test.start().await;
         let text = "Leftover fan override release failed: busy";
         assert_eq!(test.state().await["error"], text);
         assert_eq!(test.did(), ["look", "start", "look"]);
 
-        // the fan of another program
-        let test = Test::new();
-        let text = "Another app is controlling the fan.";
-        test.fake.world().seen = seen("unavailable", true, text);
+        // the fan of another program, and one that cannot be read
+        for (state, last, did) in [
+            ("foreign_owner", &killed, &["look"][..]),
+            ("unavailable", &json!({}), &["look"]),
+            ("unavailable", &released, &["look"]),
+            ("unavailable", &killed, &["look", "start", "close"]),
+        ] {
+            let test = Test::new();
+            test.fake.world().seen = seen(state, true, "Some reason.");
+            test.fake.world().last = last.clone();
+            test.start().await;
+            assert_eq!(test.did(), did, "{state} {last}");
+            assert!(test.env.diag.find("foreign_override_left").is_none());
+        }
+    });
+}
+
+/// With the fan off nothing else would free it any more.
+#[test]
+fn a_start_that_failed_for_good_leaves_no_duty_of_ours() {
+    run(async {
+        let pending = "Fan recovery is pending: Transient EC error";
+        for (state, second, error) in [
+            ("external_override", Ok(()), pending.to_owned()),
+            ("unavailable", Ok(()), pending.to_owned()),
+            (
+                "external_override",
+                Err(fault("busy")),
+                format!("{pending} Leftover fan override release failed: busy"),
+            ),
+        ] {
+            let test = Test::saved_as(json!({"enabled": true}));
+            {
+                let mut world = test.fake.world();
+                world.seen = seen(state, false, "");
+                world.last = json!({"session": "session-killed", "automatic": false});
+                world.starts = [Err(fault(pending)), second.clone()].into();
+            }
+            test.start().await;
+            test.wait(60.0).await;
+            let released = ["start", "look", "start", "close"];
+            assert_eq!(test.did(), released[..3 + usize::from(second.is_ok())]);
+            assert_eq!(test.saved()["enabled"], false);
+            assert_eq!(test.state().await["error"], error);
+        }
+        // turned on by hand
+        let test = Test::saved_as(json!({}));
         test.start().await;
-        assert_eq!(test.did(), ["look"]);
+        test.did();
+        {
+            let mut world = test.fake.world();
+            world.seen = seen("external_override", false, "");
+            world.last = json!({"session": "session-killed", "automatic": false});
+            world.starts = [Err(fault(pending))].into();
+        }
+        let turned_on = test.call("fan_set_enabled", json!([true])).await;
+        assert!(turned_on.is_err());
+        assert_eq!(test.did(), ["look", "start", "look", "start", "close"]);
     });
 }
 

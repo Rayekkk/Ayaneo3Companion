@@ -253,6 +253,25 @@ fn a_curve_goes_on_once_the_missing_sensor_is_back() {
 #[test]
 fn an_old_duty_is_released_without_a_temperature() {
     run(async {
+        // also when nothing at all can be read of the fan: then the release has no proof, and says so
+        for uninstall in [false, true] {
+            let bench = Bench::new();
+            let env = env(&bench.scratch);
+            let fan = begun(&bench, &env, false).await;
+            killed(&bench, ["guardian_pid", "backup_pid"]);
+            bench.mark("tach", "none");
+            let seen = Local(bench.host()).read_automatic();
+            assert_eq!(seen["ownership"]["state"], "unavailable");
+            match uninstall {
+                true => {
+                    let end = op(&env, Name::Fan, Kind::Cleanup).0;
+                    assert!(fan.uninstall(end).await.is_err());
+                }
+                false => drop(begun(&bench, &env, false).await),
+            }
+            assert_eq!(bench.duty(), None);
+            assert!(env.diag.find("orphan_release_failed").is_some());
+        }
         for uninstall in [false, true] {
             let bench = Bench::new();
             let env = env(&bench.scratch);
@@ -280,6 +299,27 @@ fn an_old_duty_is_released_without_a_temperature() {
             assert_eq!(state["error"], "");
             bench.released(0.5);
         }
+    });
+}
+
+/// Its start gives up after nine refused releases; then the choice is off, and the old duty goes all the same.
+#[test]
+fn a_start_that_cannot_release_at_first_leaves_no_old_duty() {
+    run(async {
+        let bench = Bench::new();
+        killed(&bench, ["guardian_pid", "backup_pid"]);
+        bench.mark("release-fails", "9");
+        let env = env(&bench.scratch);
+        let fan = begun(&bench, &env, true).await;
+        while env.diag.find("control_fault").is_none() {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        // waits for what the monitor still does
+        let off = op(&env, Name::Fan, Kind::Work).0;
+        let state = fan.call(off, "fan_set_enabled", vec![json!(false)]);
+        assert_eq!(state.await.unwrap()["settings"]["enabled"], false);
+        assert_eq!(bench.duty(), None);
+        bench.released(0.5);
     });
 }
 
