@@ -268,6 +268,35 @@ fn a_gain_chosen_while_the_controller_cannot_be_read_chooses_nothing_else() {
     });
 }
 
+/// The gain belongs to the gamepad, so it needs no answer of the controller.
+#[test]
+fn an_uninstall_gives_the_gain_back_whatever_the_controller_says() {
+    run(async {
+        let baseline =
+            json!({"controller": {"ff_gain": 40}, "controller_baseline": found().json()});
+        let gain_alone = json!({"controller": {"ff_gain": 40}});
+        for (settings, answers, done) in [
+            (baseline.clone(), true, true),
+            (baseline, false, false),
+            (gain_alone.clone(), true, true),
+            (gain_alone, false, true),
+        ] {
+            let case = format!("{settings} {answers}");
+            let console = Console::saved(settings.clone());
+            if !answers {
+                std::fs::remove_file(console.path(HIDRAW)).unwrap();
+            }
+            console.tick();
+            assert_eq!(console.gain(), Some(26214), "{case}");
+            let end = console.op(Kind::Cleanup);
+            let given = console.controller.uninstall(end).await;
+            assert_eq!(given.is_ok(), done, "{case}: {given:?}");
+            assert_eq!(console.gain(), Some(65535), "{case}");
+            assert_eq!(console.settings(), settings, "the choice stays");
+        }
+    });
+}
+
 #[test]
 fn a_gain_chosen_first_keeps_the_lights_as_found() {
     run(async {

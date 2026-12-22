@@ -9,7 +9,7 @@ use std::time::Duration;
 use dk::{Error, Map, Value, json};
 
 use super::buttons::{self, Files};
-use super::hid::{ANSWER, ATTEMPTS, MOTORS};
+use super::hid::{ANSWER, ATTEMPTS, MOTORS, Talk};
 use super::modules::{Phase, Slot};
 use super::protocol::{Action, CHECK, Config, Report, Side, number};
 use super::session::{BUTTONS_DUE, Desk, Owned, PATIENCE, Session, mark_buttons, power_on, undone};
@@ -427,13 +427,44 @@ pub fn give_power(op: &Op, desk: &Desk) -> Result<(), Error> {
 /// The controller's half of an uninstall: the lights and vibration from before the first choice, and LC1/RC1 cleared
 /// when this plugin had set them. Everything is sent before the one slow store, which the controller ends by itself.
 pub fn give_back(op: &Op, desk: &Desk, buttons: bool) -> Result<(), Error> {
-    let baseline = op.env.saved.get("controller_baseline").ok().flatten();
-    let baseline = baseline.filter(Value::is_object);
+    let saved = |key| op.env.saved.get(key).ok().flatten();
+    let baseline = saved("controller_baseline").filter(Value::is_object);
     let baseline = baseline.map(|found| Config::saved(&found));
-    if baseline.is_none() && !buttons {
+    // chosen while the controller could not be read there is no baseline: then the one the kernel gives every pad
+    let gain = match &baseline {
+        Some(found) => Some(found.ff_gain),
+        None => saved("controller").and_then(|chosen| chosen.get("ff_gain").map(|_| 100)),
+    };
+    if gain.is_none() && !buttons {
         return Ok(());
     }
     let mut session = Session::enter(op, desk, "controller configuration")?;
+    let gain_back = |session: &mut Session| match gain {
+        Some(percent) => session.set_gain(percent),
+        None => Ok(()),
+    };
+    // before the controller answers, as it needs nothing of it, and again: the gamepad may be there only after that
+    let mut given = gain_back(&mut session);
+    let mut done = Ok(());
+    if baseline.is_some() || buttons {
+        let sent = send_back(&mut session, baseline.as_ref(), buttons);
+        given = gain_back(&mut session);
+        done = sent.and_then(|(mut talk, sent)| {
+            session.store(&mut talk);
+            sent
+        });
+    }
+    if let Err(error) = given {
+        op.event("gain_not_restored").warning().error(&error).log();
+    }
+    done
+}
+
+fn send_back(
+    session: &mut Session,
+    baseline: Option<&Config>,
+    buttons: bool,
+) -> Result<(Talk, Result<(), Error>), Error> {
     // the unload may have given it its power a moment ago
     let mut talk = session.talk_within(Duration::from_secs(2))?;
     let answer = talk.check()?;
@@ -442,13 +473,9 @@ pub fn give_back(op: &Op, desk: &Desk, buttons: bool) -> Result<(), Error> {
         true => session.send_cleared_buttons(&mut talk),
         false => Ok(()),
     };
-    let mut restored = Ok(());
-    if let Some(found) = &baseline {
-        restored = session.write(&mut talk, &found.look());
-        if let Err(error) = session.set_gain(found.ff_gain) {
-            op.event("gain_not_restored").warning().error(&error).log();
-        }
-    }
-    session.store(&mut talk);
-    cleared.and(restored)
+    let restored = match baseline {
+        Some(found) => session.write(&mut talk, &found.look()),
+        None => Ok(()),
+    };
+    Ok((talk, cleared.and(restored)))
 }

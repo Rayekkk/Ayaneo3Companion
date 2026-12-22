@@ -45,6 +45,7 @@ All notable changes to AYANEO 3 Companion, newest first.
 - Ejecting modules, resetting them or fixing the key binding keeps the controller's own lighting when you never chose
   one; if the controller does not report its lighting, the action is refused.
 - A lighting color changed while a module resets is kept instead of being overwritten when the reset finishes.
+- Uninstalling gives the original **FF Gain** back also when the controller does not answer.
 
 **TDP**
 - A limit the firmware lowers some seconds after a charger change or a wake is corrected at once where
