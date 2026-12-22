@@ -15,6 +15,7 @@ All notable changes to AYANEO 3 Companion, newest first.
 **Plugin**
 - The whole backend is rewritten as a native program; settings and files of 1.x are kept.
 - All parts start at once, so the panel is ready within moments also without a network.
+- The message of an unexpected error no longer names an internal error type.
 - The plugin is now released under GPL-3.0-or-later with additional terms.
 
 **Controller**

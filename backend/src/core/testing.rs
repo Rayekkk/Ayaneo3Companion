@@ -4,7 +4,7 @@
 //! What tests of the core and of every module start from: a folder in the place of `/`, a clock moved by hand, an
 //! [`Env`] over both, and modules that record what the core does with them.
 
-#![allow(dead_code)] // each module's tests use a part of it
+#![allow(dead_code, reason = "each module's tests use a part of it")]
 
 pub mod random;
 

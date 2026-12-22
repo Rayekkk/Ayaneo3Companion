@@ -14,7 +14,7 @@
 //! `call` gets its arguments with the defaults filled in, unchecked: check them. It answers a D2 answer
 //! (`dk::rpc::ok`/`fail`, also with fields of its own), a plain value, which becomes the state, or `Value::Null`: the
 //! whole state of the plugin ([`Core::state`]), as the panel expects of every change outside TDP and the fan. An error
-//! made with [`dk::Error::refusal`] shows its text to the user; any other is "Unexpected error (...)", so use the first
+//! made with [`dk::Error::refusal`] shows its text to the user; any other is [`dk::rpc::UNEXPECTED`], so use the first
 //! for what the user can act on. `unload` may come after a failed start, without one, and twice.
 //!
 //! **Start.** Short (the panel shows "starting" meanwhile): what may wait for hardware, a download or silence goes into

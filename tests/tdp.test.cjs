@@ -352,7 +352,7 @@ test('the power summary never presents draft limits before profile confirmation'
   assert.equal(enableDescription(off), 'Off · Companion leaves the limits to the firmware.'); off.unmount();
 });
 test('an unexpected error answer to the live reading keeps the last one', async () => {
-  const h = mount({ responses: { get_tdp_info: { ok: false, error: 'Unexpected error (TypeError). Details are in the Decky log.' } } });
+  const h = mount({ responses: { get_tdp_info: { ok: false, error: 'Unexpected error. Details are in the Decky log.' } } });
   await ready(h);
   h.emit('tdp_info', { ok: true, values: { package_draw: 7 } });
   h.visible(false); h.visible(true); await settle();
@@ -685,7 +685,7 @@ test('CPU section: an unexpected backend error fails like a rejected call, a ref
   const controls = { ok: true, available: true, error: '', cpu_boost: { available: true, enabled: false, error: '' },
     epp: { available: true, value: 'balance_power', profiles: ['balance_power', 'power'], numeric_supported: false,
       numeric_value: null, min: 0, max: 255, error: '' } };
-  const unexpected = { ok: false, error: 'Unexpected error (TypeError). Details are in the Decky log.' };
+  const unexpected = { ok: false, error: 'Unexpected error. Details are in the Decky log.' };
   const section = responses => {
     const h = harness({ entry: 'src/tdp_cpu.tsx', component: 'CpuPowerControlsSection', responses,
       globals: { console: { ...console, error() {}, warn() {} } } });

@@ -10,8 +10,14 @@
 //! calls, [`ec`] holds every write to the embedded controller, [`diag`] is the event log; every other file is one part
 //! of the plugin.
 
-// much of the sysfs and device work is Linux only; on Windows only the tests run
-#![cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
+#![cfg_attr(
+    not(target_os = "linux"),
+    allow(
+        dead_code,
+        unused_imports,
+        reason = "much of the sysfs and device work is Linux only; on Windows only the tests run"
+    )
+)]
 
 mod audio;
 mod backups;

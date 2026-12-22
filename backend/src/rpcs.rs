@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use dk::plugin::Plugin;
 use dk::rpc::Boundary;
-use dk::{Error, Value, json};
+use dk::{Value, json};
 
 use crate::core::Name::{self, Audio, Controller, Display, Fan, Power, Tdp};
 use crate::core::life::Core;
@@ -122,11 +122,12 @@ impl Table {
         runs: Runs,
     ) -> Self {
         let (core, owner) = (self.core.clone(), self.owner);
-        let handler = handler(boundary, name, required, optional, move |args| {
+        // the module reads the arguments: how many there are is known only from the lists
+        let handler = boundary.handler(name, required, optional, move |args: Vec<Value>| {
             let core = core.clone();
-            Box::pin(async move { core.call(owner, runs, name, args).await })
+            async move { core.call(owner, runs, name, args).await }
         });
-        self.calls.push((name, owner, runs, handler));
+        self.calls.push((name, owner, runs, Rc::new(handler)));
         self
     }
 
@@ -138,27 +139,6 @@ impl Table {
             plugin.method(name, move |args| handler(args))
         })
     }
-}
-
-/// dk binds a fixed number of arguments at compile time; here it is only known from the lists.
-fn handler(
-    boundary: &Boundary,
-    name: &str,
-    required: &[&str],
-    optional: &[(&str, Value)],
-    call: impl Fn(Vec<Value>) -> Pin<Box<dyn Future<Output = Result<Value, Error>>>> + 'static,
-) -> Handler {
-    macro_rules! bound {
-        ($($count:literal)*) => {
-            match required.len() + optional.len() {
-                $($count => Rc::new(boundary.wrap::<$count, _, _>(
-                    name, required, optional, move |args| call(args.to_vec()),
-                )),)*
-                more => unreachable!("{name}: {more} arguments"),
-            }
-        };
-    }
-    bound!(0 1 2 3 4 5 6 7)
 }
 
 #[cfg(test)]
@@ -231,8 +211,7 @@ mod tests {
                 assert_eq!(fakes.did(), [expected]);
             }
             let answer = find("set_epp")(vec![]).await.unwrap();
-            let error = "Unexpected error (TypeError). Details are in the Decky log.";
-            assert_eq!(answer["error"], error);
+            assert_eq!(answer["error"], dk::rpc::UNEXPECTED);
         });
     }
 }

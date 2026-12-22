@@ -92,7 +92,7 @@ impl Helper {
     /// Make the folder and take away a binary that is not the pinned one; refused when others can change the folder
     /// (blocking).
     pub fn prepare(&self) -> Result<(), Error> {
-        #[cfg_attr(not(unix), allow(unused_mut))]
+        #[cfg_attr(not(unix), allow(unused_mut, reason = "only unix has a mode to set"))]
         let mut make = fs::DirBuilder::new();
         #[cfg(unix)]
         std::os::unix::fs::DirBuilderExt::mode(&mut make, 0o700);
