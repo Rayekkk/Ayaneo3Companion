@@ -11,7 +11,6 @@ All notable changes to AYANEO 3 Companion, newest first.
 
 ### 🔧 Changed
 
-
 **Plugin**
 - The whole backend is rewritten as a native program; settings and files of 1.x are kept.
 - All parts start at once, so the panel is ready within moments also without a network.
@@ -59,7 +58,8 @@ All notable changes to AYANEO 3 Companion, newest first.
 - Deleting a game profile is disabled while the `ryzenadj` helper is unavailable, with the reason shown.
 - TDP presets, **Apply**, **Separate boost limits** and profile deletion are disabled while a CPU Boost or energy
   preference change is still being saved.
-
+- A report of the running game that never got an answer no longer stops the later ones, so each game gets its own
+  limits.
 
 **Fan Control**
 - A fan reading that fails says **Fan reading unavailable** with the reason; **Another app controls the fan** is shown

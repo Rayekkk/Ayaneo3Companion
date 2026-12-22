@@ -15,6 +15,8 @@ const asGame = (app: RunningApp | null): RunningGame | null =>
 // The backend trusts a frontend-reported appid for 12 seconds. Refresh at half
 // that, so one dropped call is not enough to make it fall back to the /proc scan.
 const PUSH_INTERVAL_MS = 6000;
+// The backend answers this call at once. One that has no answer by then never gets one.
+const CALL_LIMIT_MS = 20000;
 
 /**
  * Tracks the foreground game and tells the backend about it, so the backend's
@@ -35,7 +37,7 @@ export class AppWatcher {
   private static current: RunningGame | null = null;
   private static unwatch: (() => void) | undefined;
   private static started = false;
-  private static busy = false;
+  private static busySince = 0; // when the call in flight started; 0: none
   private static lastPush = 0;
   private static reportFailed = false;
   private static generation = 0;
@@ -64,7 +66,7 @@ export class AppWatcher {
     this.unwatch = undefined;
     this.started = false;
     this.generation += 1;
-    this.busy = false;
+    this.busySince = 0;
     this.listeners = [];
     this.current = null;
     this.lastPush = 0;
@@ -83,7 +85,7 @@ export class AppWatcher {
   }
 
   static async check(app = runningApp()) {
-    if (!this.started || this.busy) return;
+    if (!this.started || (this.busySince && Date.now() - this.busySince < CALL_LIMIT_MS)) return;
     const generation = this.generation;
     const game = asGame(app);
     const changed = game?.appId !== this.current?.appId;
@@ -94,7 +96,7 @@ export class AppWatcher {
     // This runs for the whole session, including mid-game with the panel shut.
     const now = Date.now();
     if (changed || now - this.lastPush >= PUSH_INTERVAL_MS) {
-      this.busy = true;
+      const since = this.busySince = now;
       try {
         await unwrap(setActiveApp(game?.appId ?? ""));
         if (!this.started || generation !== this.generation) return;
@@ -107,7 +109,7 @@ export class AppWatcher {
           console.warn("[ayaneo3companion] tdp.foreground_reporting_unavailable");
         }
       } finally {
-        if (generation === this.generation) this.busy = false;
+        if (generation === this.generation && this.busySince === since) this.busySince = 0;
       }
     }
 

@@ -55,7 +55,7 @@ function mount(options = {}) {
     async game(id) { router.MainRunningApp = id ? { appid: id, display_name: `Game ${id}` } : null;
       h.tick(2000); await settle(); h.render(); await settle(); return h.render(); },
     visible(value) { if (value) h.show(); else h.hide(); return h.render(); },
-    fire: maxMs => h.fire(maxMs), tick: ms => h.tick(ms), emit: (...args) => h.emit(...args),
+    advance: ms => h.advance(ms), fire: maxMs => h.fire(maxMs), tick: ms => h.tick(ms), emit: (...args) => h.emit(...args),
     unmount() { h.unmount(); h.exports.stopTdpWatcher(); },
   };
 }
@@ -88,6 +88,18 @@ test('game changes only show profiles; the backend applies them from set_active_
   assert.equal(cpu(h.render()).props.appId,'');
   assert.equal(count(h,'apply_tdp'),0,'neither the switch nor the stale old-game handler writes limits');
   assert.deepEqual(h.calls.filter(c=>c.name==='set_active_app').map(c=>c.args[0]),['111','222','']);
+  h.unmount();
+});
+test('a set_active_app that never answers does not stop later game reports', async () => {
+  const h = mount(); await ready(h); h.defer('set_active_app');
+  const before = count(h, 'set_active_app');
+  const reported = () => h.calls.filter(c => c.name === 'set_active_app').slice(before).map(c => c.args[0]);
+  await h.game(111); await h.game(222);
+  assert.deepEqual(reported(), ['111'], 'waits for the call in flight');
+  const hung = h.pending('set_active_app'); h.defer('set_active_app'); h.advance(20000); await h.game(222);
+  assert.deepEqual(reported(), ['111', '222']);
+  h.resolve(hung, { ok: true }); await settle(); await h.game(null);
+  assert.deepEqual(reported(), ['111', '222'], 'an answer to the one given up does not end the wait for the next');
   h.unmount();
 });
 test('capability changes cannot complete an unadopted global read', async () => {
