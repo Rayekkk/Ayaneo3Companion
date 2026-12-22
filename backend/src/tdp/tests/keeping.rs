@@ -578,6 +578,32 @@ fn a_new_target_after_a_settled_drift_is_written_again() {
     });
 }
 
+/// What another version keeps in the file outlives a change made in this one.
+#[test]
+fn a_change_keeps_the_keys_this_version_does_not_know() {
+    run(async {
+        let mut settings = global();
+        settings["later"] = json!(1);
+        let bench = Bench::new().saved(json!({
+            "settings": settings,
+            "game_profiles": {"7": {"spl": 15000, "sppt": 18000, "fppt": 25000, "preset": "custom", "later": [2]}},
+            "later": {"kept": 3},
+        }));
+        let bench = bench.ready().await;
+        bench
+            .call("set_cpu_boost", json!([true, "", false, null, false]))
+            .await;
+        let ac = json!(["7", 25_000, 28_000, 35_000, true, "custom", true]);
+        bench.call("set_game_ac_profile", ac).await;
+        let file = bench.file();
+        assert_eq!(file["settings"]["cpu_boost_enabled"], true);
+        assert_eq!(file["game_profiles"]["7"]["ac_spl"], 25_000);
+        assert_eq!(file["later"], json!({"kept": 3}));
+        assert_eq!(file["settings"]["later"], 1);
+        assert_eq!(file["game_profiles"]["7"]["later"], json!([2]));
+    });
+}
+
 #[test]
 fn partly_saved_1_2_settings_are_taken_over() {
     run(async {
