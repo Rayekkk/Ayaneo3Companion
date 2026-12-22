@@ -172,6 +172,22 @@ pub fn safe_text(text: &str, limit: usize) -> String {
     text.chars().map(plain).take(limit).collect()
 }
 
+/// Where in the code: a library's file from its own folder on, as the path before it names the user of the computer that
+/// built the program.
+fn place(file: &str, line: u32) -> String {
+    let file = file.replace('\\', "/");
+    let mut folders = ["/registry/src/", "/git/checkouts/", "/rustc/"].iter();
+    let library = folders.find_map(|folder| file.split_once(folder)?.1.split_once('/'));
+    let file = match library {
+        Some((_, rest)) => rest,
+        None if file.starts_with('/') || file.contains(':') => {
+            file.rsplit('/').next().unwrap_or_default()
+        }
+        None => &file,
+    };
+    format!("{file}:{line}")
+}
+
 /// An error's text for the panel: the system's description without the path it names (the event logs the rest).
 pub fn shown(error: &Error) -> String {
     if error.name() == PANIC {
@@ -420,9 +436,7 @@ impl Diag {
     pub fn note_panics(&self) {
         let (diag, before) = (self.clone(), std::panic::take_hook());
         std::panic::set_hook(Box::new(move |panic| {
-            let place = panic
-                .location()
-                .map(|at| format!("{}:{}", at.file(), at.line()));
+            let place = panic.location().map(|at| place(at.file(), at.line()));
             let event = diag.event("runtime", "panicked").failure();
             event.with(Key::Place, place).log();
             before(panic);
