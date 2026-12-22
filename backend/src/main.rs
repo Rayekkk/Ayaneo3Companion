@@ -79,6 +79,7 @@ fn backend() -> i32 {
     };
     let (root, clock) = (Root::system(), Clock::real());
     let diag = Diag::new(&root, &clock);
+    diag.note_panics();
     let env = Env {
         saved: Store::new(&diag, &settings, "settings"),
         diag,

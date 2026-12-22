@@ -2,6 +2,8 @@
 // Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 
 use super::*;
+#[cfg(unix)]
+use crate::core::testing::alone;
 use crate::core::testing::{Scratch, vectors};
 
 fn log() -> (Diag, Clock, Scratch) {
@@ -104,6 +106,31 @@ fn only_this_plugins_errors_add_their_text() {
     let nameless = json!({"message": "no name at [private-path]"});
     assert_eq!(records[3]["error"], nameless);
     assert!(records[4]["error"].get("message").is_none());
+}
+
+/// In a process of its own: the handler is the whole process's.
+#[cfg(unix)]
+#[test]
+fn a_panic_leaves_its_place_and_not_its_message() {
+    let done = alone("diag::tests::a_panic_alone").output().unwrap();
+    let text = String::from_utf8_lossy(&done.stdout);
+    assert!(done.status.success(), "{text}");
+}
+
+#[cfg(unix)]
+#[test]
+#[ignore = "started by the test above"]
+fn a_panic_alone() {
+    let (diag, ..) = log();
+    diag.note_panics();
+    let failed = dk::caught(|| -> Result<(), Error> { panic!("a secret") });
+    assert_eq!(failed, Err(dk::panicked()));
+    let record = diag.find("panicked").unwrap();
+    assert_eq!(record["level"], "error");
+    let place = record["context"]["place"].as_str().unwrap();
+    let (file, line) = place.split_once(':').unwrap();
+    assert!(file.ends_with("tests.rs") && line.parse::<u32>().is_ok());
+    assert!(!record.to_string().contains("secret"));
 }
 
 #[test]

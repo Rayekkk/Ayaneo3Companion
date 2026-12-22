@@ -66,7 +66,7 @@ keys! {
     Model = "model", Bios = "bios", Ec = "ec", Steamos = "steamos", SteamosBuild = "steamos_build", Decky = "decky",
     Ready = "ready", Failed = "failed", Spl = "spl", Sppt = "sppt", Fppt = "fppt", Mode = "mode",
     Previous = "previous", Modules = "modules", Seconds = "seconds", Attempts = "attempts", Starting = "starting",
-    NotApplicable = "not_applicable",
+    NotApplicable = "not_applicable", Place = "place",
 }
 
 /// The fields that tell one repeated failure from another.
@@ -407,6 +407,20 @@ impl Diag {
                 .error(&error)
                 .log();
         }
+    }
+
+    /// From now on a panic anywhere in this process leaves its file and line here. Not its message, which may hold a
+    /// path or a secret: that stays with the handler there was before.
+    pub fn note_panics(&self) {
+        let (diag, before) = (self.clone(), std::panic::take_hook());
+        std::panic::set_hook(Box::new(move |panic| {
+            let place = panic
+                .location()
+                .map(|at| format!("{}:{}", at.file(), at.line()));
+            let event = diag.event("runtime", "panicked").failure();
+            event.with(Key::Place, place).log();
+            before(panic);
+        }));
     }
 
     /// Write what is queued and end the file's thread (blocking, two seconds at most).
