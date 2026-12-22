@@ -202,7 +202,11 @@ export const FanPage: FC<{viewVisible?: boolean; isViewVisible?: () => boolean; 
     for (const [key, entry] of Object.entries(drafts.current)) {
       const saved=ownCurve(next,key);
       if (same(saved,entry.curve)) entry.dirty=false;
-      else if ([entry.base,...entry.sent].some(own => same(saved,own))) {entry.base=saved;entry.revision=next.settings.revision;}
+      else {
+        // What was sent before the saved one is over: it can come back only from elsewhere.
+        const own=[entry.base,...entry.sent], at=own.findIndex(one => same(saved,one));
+        if (at >= 0) {entry.base=saved;entry.sent=own.slice(at+1);entry.revision=next.settings.revision;}
+      }
     }
     statusRef.current = next;
     setReadError("");

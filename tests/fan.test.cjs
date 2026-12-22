@@ -448,6 +448,20 @@ test('every curve this page sent can be the saved one, also from a closed full s
     assert.equal(page.getState().settings.global_curve[0][1],foreign?55:40,'only what somebody else saved stays');page.unmount();
   }
 });
+test('a curve this page sent before the saved one is a change elsewhere when it comes back', async () => {
+  const h=harness({...initial,settings:{...initial.settings,enabled:true}});h.render();await flush();
+  const stored=async sent=>{h.foreign(s=>{s.settings.global_curve=json(sent);s.settings.revision++;});h.poll();await flush();h.render();};
+  const sent=[];
+  for (const speed of [30,35]) {
+    graph(h,h.render()).edit(1,speed,0);sent.push(json(graph(h,h.render()).curve));
+    h.failSave(true);button(h.render(),'Save global curve').props.onClick();await flush();h.failSave(false);
+    graph(h,h.render()).edit(1,40,0);await stored(sent.at(-1));
+  }
+  await stored(sent[0]);
+  button(h.render(),'Save global curve').props.onClick();await flush();
+  assert.match(button(h.render(),'Save global curve').props.description,/CAS revision/);
+  assert.equal(h.getState().settings.global_curve[0][1],30);h.unmount();
+});
 test('an answer that comes before the first change is drawn does not undo it', async () => {
   for (const change of [(h,tree)=>graph(h,tree).edit(1,30,0),(h,tree)=>label(tree,'Starting curve').props.onChange({data:'silent'})]) {
     const h=harness();h.render();await flush();const tree=h.render();
