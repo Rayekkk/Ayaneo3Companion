@@ -420,6 +420,34 @@ test('a draft stays saveable when Fan Control turns itself off around the full s
   saveAll(late.view());await flush();
   assert.equal(late.dialog.getState().settings.global_curve[0][1],30);early.unmount();late.dialog.unmount();
 });
+test('every curve this page sent can be the saved one, also from a closed full screen editor', async () => {
+  const on={...initial,settings:{...initial.settings,enabled:true}};
+  const stored=(h,sent)=>h.foreign(s=>{s.settings.global_curve=sent;s.settings.revision++;});
+  // two saves fail before the next read, and the first one is stored
+  const h=harness(on);h.render();await flush();
+  graph(h,h.render()).edit(1,30,0);const first=json(graph(h,h.render()).curve);
+  h.failSave(true);button(h.render(),'Save global curve').props.onClick();await flush();
+  graph(h,h.render()).edit(1,40,0);button(h.render(),'Save global curve').props.onClick();await flush();h.failSave(false);
+  stored(h,first);h.poll();await flush();
+  button(h.render(),'Save global curve').props.onClick();await flush();
+  assert.equal(h.getState().settings.global_curve[0][1],40);h.unmount();
+  // the editor is closed before its save is answered, and the page goes on with the draft
+  for (const foreign of [false,true]) {
+    const page=harness(on);page.render();await flush();
+    button(page.render(),'Full screen curve editor').props.onClick();page.render();
+    const {props:shown}=page.getModal().node.props.children,dialog=harness(on);
+    const view=()=>dialog.render({fullscreen:true,initialEditor:shown.initial,onEditorChange:shown.onResult});
+    view();await flush();graph(dialog,view()).edit(1,30,0);
+    const sent=json(graph(dialog,view()).curve);
+    find(view(),n=>n.type==='DialogButton'&&n.props.children==='Save global curve').props.onClick();
+    dialog.unmount();page.getModal().Close();
+    graph(page,page.render()).edit(1,40,0);
+    if(foreign)sent[0][1]=55;
+    stored(page,sent);page.render();await flush();
+    button(page.render(),'Save global curve').props.onClick();await flush();
+    assert.equal(page.getState().settings.global_curve[0][1],foreign?55:40,'only what somebody else saved stays');page.unmount();
+  }
+});
 test('an answer that comes before the first change is drawn does not undo it', async () => {
   for (const change of [(h,tree)=>graph(h,tree).edit(1,30,0),(h,tree)=>label(tree,'Starting curve').props.onChange({data:'silent'})]) {
     const h=harness();h.render();await flush();const tree=h.render();

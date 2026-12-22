@@ -126,9 +126,10 @@ export const CurveGraph: FC<{curve: Curve; selected: number; status: FanState; d
   </Graph>;
 };
 
-// `base` is the saved curve the draft started from, null for a preset without its own, and `sent` the last one whose save
-// failed: it may be stored all the same. While the saved curve is one of them, nobody else changed it.
-type Origin = {revision: number; base: Curve | null; sent?: Curve | null};
+// `base` is the saved curve the draft started from, null for a preset without its own, and `sent` every one it sent since:
+// it may be stored also when its save failed or was not waited for. While the saved curve is one of them, nobody else
+// changed it.
+type Origin = {revision: number; base: Curve | null; sent: (Curve | null)[]};
 type EditorDraft = Origin & {curve: Curve; dirty: boolean};
 type EditorSnapshot = {scope: string; selected: number; drafts: Record<string, EditorDraft>; step: number};
 // The dialog's body is the page's full-screen layout, with its own reads while the QAM page waits behind it.
@@ -172,7 +173,7 @@ export const FanPage: FC<{viewVisible?: boolean; isViewVisible?: () => boolean; 
   const [readError, setReadError] = useState("");
   const startingSince = useRef<number | null>(null);
   const [readingNow, setReadingNow] = useState(Date.now());
-  const dirtyRef = useRef(false), mounted = useRef(false), origin = useRef<Origin>({revision:0,base:null});
+  const dirtyRef = useRef(false), mounted = useRef(false), origin = useRef<Origin>({revision:0,base:null,sent:[]});
   const mutationEpoch = useRef(0), busyRef = useRef(false), acceptedRevision = useRef(-1);
   const scopeRef = useRef(scope);
   const statusRef = useRef<FanState | null>(null);
@@ -189,7 +190,7 @@ export const FanPage: FC<{viewVisible?: boolean; isViewVisible?: () => boolean; 
     const entry=drafts.current[key];
     if (entry?.dirty) {show(entry.curve,true);origin.current={revision:entry.revision,base:entry.base,sent:entry.sent};return;}
     show(state.settings.presets[key] ?? state.settings.global_curve,false);
-    origin.current={revision:state.settings.revision,base:ownCurve(state,key)};
+    origin.current={revision:state.settings.revision,base:ownCurve(state,key),sent:[]};
   };
   const accept = (next: FanState) => {
     if (!mounted.current) return;
@@ -201,7 +202,7 @@ export const FanPage: FC<{viewVisible?: boolean; isViewVisible?: () => boolean; 
     for (const [key, entry] of Object.entries(drafts.current)) {
       const saved=ownCurve(next,key);
       if (same(saved,entry.curve)) entry.dirty=false;
-      else if (same(saved,entry.base) || same(saved,entry.sent)) {entry.base=saved;entry.revision=next.settings.revision;}
+      else if ([entry.base,...entry.sent].some(own => same(saved,own))) {entry.base=saved;entry.revision=next.settings.revision;}
     }
     statusRef.current = next;
     setReadError("");
@@ -221,11 +222,11 @@ export const FanPage: FC<{viewVisible?: boolean; isViewVisible?: () => boolean; 
       ? "Your unsaved curve changes are lost. The saved curves stay." : null);
     return () => guardLeave?.(null);
   }, []);
-  useEffect(() => {
-    if (!draft) return;
+  const report = () => {
     stash();
     onEditorChange?.({scope,selected,drafts:JSON.parse(JSON.stringify(drafts.current)),step});
-  }, [draft,dirty,scope,selected,step]);
+  };
+  useEffect(() => { if (draft) report(); }, [draft,dirty,scope,selected,step]);
   useEffect(() => {
     if (!visible) return;
     setReadingNow(Date.now());
@@ -255,6 +256,8 @@ export const FanPage: FC<{viewVisible?: boolean; isViewVisible?: () => boolean; 
     busyRef.current = true; mutationEpoch.current += 1;
     setBusy(true); setFailed(null);
     const saved = sent !== undefined;
+    // Before the answer: the page has to know it too when the full-screen editor is closed meanwhile.
+    if (saved) { origin.current.sent = [...origin.current.sent, sent]; report(); }
     try {
       const next = await ordered(operation);
       if (mounted.current) {
@@ -263,7 +266,6 @@ export const FanPage: FC<{viewVisible?: boolean; isViewVisible?: () => boolean; 
         if (saved) notify("Curve saved.");
       }
     } catch (e) {
-      if (saved) origin.current.sent = sent;
       if (mounted.current) { setFailed({control, text: errorText(e)}); notify(errorText(e)); }
     }
     finally { busyRef.current = false; if (mounted.current) setBusy(false); }
