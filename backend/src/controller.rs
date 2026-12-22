@@ -92,9 +92,10 @@ async fn prepare(op: &Op) {
 
 fn load(op: &Op, desk: &Desk) -> Result<(), Error> {
     let controller = op.env.saved.get("controller")?;
+    let baseline = op.env.saved.get("controller_baseline")?;
     let guard = op.env.saved.get("tm_guard_enabled")?;
     let mut state = desk.state();
-    state.load(controller.as_ref());
+    state.load(controller.as_ref(), baseline.as_ref());
     state.guard = guard.and_then(|on| on.as_bool()) != Some(false);
     state.guard_status = if state.guard {
         "Monitoring"

@@ -54,6 +54,9 @@ pub struct State {
     pub owned: Owned,
     /// `config` is what the controller reported (or the user's choice), not a default.
     pub known: bool,
+    /// Nothing is chosen yet, and what the controller had before a change that could not be taken back: its report does
+    /// not say it any more.
+    pub original: Option<Config>,
     /// The vendor interface is there; `None`: nobody looked.
     pub supported: Option<bool>,
     pub error: String,
@@ -101,8 +104,8 @@ impl State {
         fields
     }
 
-    /// What of `config` goes to settings.json.
-    pub fn load(&mut self, saved: Option<&Value>) {
+    /// What of `config` goes to settings.json, and `controller_baseline` there.
+    pub fn load(&mut self, saved: Option<&Value>, baseline: Option<&Value>) {
         let fields = saved.and_then(Value::as_object);
         let has = |key: &str| fields.is_some_and(|fields| fields.contains_key(key));
         self.owned = if ["vibration", "rgb_mode", "color", "brightness"]
@@ -117,6 +120,8 @@ impl State {
         };
         self.known = self.owned == Owned::Everything;
         self.config = saved.map(Config::saved).unwrap_or_default();
+        let baseline = baseline.filter(|found| found.is_object() && !self.known);
+        self.original = baseline.map(Config::saved);
     }
 }
 
@@ -329,13 +334,16 @@ impl<'a> Session<'a> {
         inputs.pad().cloned()
     }
 
-    /// Lights and vibration any frame has to carry: the user's, else exactly what the controller reports. `answer` is
-    /// its last report. Without either nothing may be sent.
+    /// Lights and vibration any frame has to carry: the user's, else exactly what the controller reports, or had before
+    /// a change that could not be taken back. `answer` is its last report. Without any of them nothing may be sent.
     pub fn wanted(&self, talk: &mut Talk, mut answer: Vec<u8>) -> Result<Look, Error> {
         {
             let state = self.desk.state();
             if state.owned == Owned::Everything {
                 return Ok(state.config.look());
+            }
+            if let Some(original) = state.original {
+                return Ok(original.look());
             }
         }
         let mut waits = PATIENCE.into_iter();
@@ -361,6 +369,7 @@ impl<'a> Session<'a> {
         {
             self.publish(|state| {
                 if state.owned != Owned::Everything {
+                    let look = state.original.map_or(look, |original| original.look());
                     state.config = Config::read(&look, state.config.ff_gain);
                     state.known = true;
                 }

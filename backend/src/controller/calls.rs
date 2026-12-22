@@ -98,6 +98,9 @@ pub fn set_controller(
         let mut failures = vec![];
         if let Err(error) = session.write(&mut talk, &old_look) {
             failures.push(format!("firmware: {}", shown(&error)));
+            if owned != Owned::Everything {
+                keep_original(op, desk, before.with_gain(100));
+            }
         }
         if gain_changes && let Err(error) = session.set_gain(before.ff_gain) {
             failures.push(format!("FF Gain: {}", shown(&error)));
@@ -114,6 +117,17 @@ pub fn set_controller(
         session.store(&mut talk);
     }
     Ok(())
+}
+
+/// The controller may show the refused change from now on: an uninstall and the next change need what it had before it.
+/// Saved too, for a restart in between.
+fn keep_original(op: &Op, desk: &Desk, original: Config) {
+    desk.state().original = Some(original);
+    let baseline = [("controller_baseline", Some(original.json()))];
+    if let Err(error) = op.env.saved.update(&baseline) {
+        let event = op.event("controller_baseline_not_saved").warning();
+        event.error(&error).log();
+    }
 }
 
 /// `set_vibration_gain`: the gain alone needs no command that changes the controller.
@@ -458,7 +472,12 @@ pub fn give_back(op: &Op, desk: &Desk, buttons: bool) -> Result<(), Error> {
     if let Err(error) = given {
         op.event("gain_not_restored").warning().error(&error).log();
     }
-    done
+    done?;
+    // of a change that could not be taken back; now it is, and what the controller gets later is not ours to undo
+    if baseline.is_some() && saved("controller").is_none() {
+        op.env.saved.update(&[("controller_baseline", None)])?;
+    }
+    Ok(())
 }
 
 fn send_back(

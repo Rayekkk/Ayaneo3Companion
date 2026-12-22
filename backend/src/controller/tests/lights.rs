@@ -133,6 +133,72 @@ fn a_change_the_controller_does_not_confirm_is_not_saved() {
     });
 }
 
+/// The controller takes the first change ever and then answers nothing more, so it cannot be taken back. 1.5.0 kept what
+/// it had read first.
+#[test]
+fn what_the_controller_had_survives_a_change_that_could_not_be_taken_back() {
+    run(async {
+        for (restart, looked, rpc, arg) in [
+            (false, false, "set_controller", json!({"brightness": 40})),
+            (false, true, "set_controller", json!({"brightness": 40})),
+            (true, true, "set_controller", json!({"brightness": 40})),
+            (true, true, "set_vibration_gain", json!(40)),
+        ] {
+            let case = format!("{restart} {looked} {rpc}");
+            let mut console = Console::new();
+            let fakes = console.firmware.clone();
+            console.firmware.lock().during = Some(Box::new(move |frame| {
+                if frame[4] == 0x09 && fakes.lock().deaf.is_empty() {
+                    fakes.lock().show(&red().look());
+                    fakes.lock().deaf = vec![0x08, 0x09];
+                }
+            }));
+            let change = console.call("set_controller", json!({"color": "ff0000"}));
+            let error = change.await.unwrap_err();
+            assert!(error.message().contains("rollback failed"), "{error}");
+            assert!(!console.shows(&found()));
+            assert!(console.settings()["controller"].is_null());
+            {
+                let mut firmware = console.firmware.lock();
+                (firmware.during, firmware.deaf) = (None, vec![]);
+            }
+            if restart {
+                let report = console.firmware.lock().report;
+                console = Console::saved(console.settings());
+                console.firmware.lock().report = report;
+            }
+            if looked {
+                console.run_for(20);
+                assert_eq!(console.state("controller"), found().json(), "{case}");
+            }
+            console.call(rpc, arg).await.unwrap();
+            let saved = console.settings();
+            assert_eq!(saved["controller_baseline"], found().json(), "{case}");
+            assert_eq!(saved["controller"]["color"], found().json()["color"]);
+            let end = console.op(Kind::Cleanup);
+            console.controller.uninstall(end).await.unwrap();
+            assert!(console.shows(&found()), "{case}");
+        }
+    });
+}
+
+/// An update is an uninstall too: lights set elsewhere after it must not be taken for the refused change.
+#[test]
+fn an_original_without_a_choice_is_given_back_once() {
+    run(async {
+        for (deaf, kept) in [(vec![0x08, 0x09], true), (vec![], false)] {
+            let console = Console::saved(json!({"controller_baseline": red().json()}));
+            console.firmware.lock().deaf = deaf;
+            let end = console.op(Kind::Cleanup);
+            let done = console.controller.uninstall(end).await;
+            assert_eq!(done.is_err(), kept);
+            assert_eq!(console.shows(&red()), !kept);
+            let baseline = &console.settings()["controller_baseline"];
+            assert_eq!(baseline.is_null(), !kept);
+        }
+    });
+}
+
 #[test]
 fn a_change_that_cannot_be_saved_is_undone_on_both_devices() {
     run(async {
