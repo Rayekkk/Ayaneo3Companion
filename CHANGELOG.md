@@ -2,6 +2,13 @@
 
 All notable changes to AYANEO 3 Companion, newest first.
 
+## [Unreleased]
+
+### 🐛 Fixed
+
+- **Fan Control:** a fixed speed left behind by a session that was killed is given back to the console before the first
+  temperature is read, so a sensor that fails at that moment no longer keeps the fan at that speed, even stopped.
+
 ## [2.0.0] - 2026-12-20
 
 ### ✨ Added

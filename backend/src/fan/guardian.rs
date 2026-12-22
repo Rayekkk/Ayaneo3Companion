@@ -323,15 +323,13 @@ impl Session<'_> {
     fn start(&mut self) -> Result<(), Error> {
         check_owners(&self.root)?;
         self.ec = Some(open_fan(self.host)?);
-        self.sensors.insert(Sensors::open(&self.root)?).read()?;
         let ec = opened(&mut self.ec)?;
-        // only reads come before the first write
+        // With the owner's lock held and no other controller running, whatever is set was left by a killed session or
+        // tool. Armed before the first reading: whichever step fails, the end of the session still has to release it.
+        self.files.mark("armed")?;
         let mut initial = ec.transaction(Ec::plausible)?;
         self.ec_sample = Some(initial.clone());
         if !initial.drive.is(None) {
-            // With the owner's lock held and no other controller running, a killed session or tool left it. Armed first:
-            // when this release fails half-way, the one at the end of the session has to finish it.
-            self.files.mark("armed")?;
             ec.transaction(Ec::release)?;
             self.diag
                 .event("fan", "stale_override_released")
@@ -341,8 +339,10 @@ impl Session<'_> {
                 .log();
             initial = confirm_automatic(ec)?;
             self.ec_sample = Some(initial.clone());
-            self.files.unmark("armed")?;
         }
+        self.files.unmark("armed")?;
+        // only now: a sensor that fails must not keep a duty that was left behind
+        self.sensors.insert(Sensors::open(&self.root)?).read()?;
         self.files.pulse(false, 0)?;
         self.start_backup()?;
         self.state.know(&initial);

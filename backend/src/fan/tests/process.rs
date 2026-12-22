@@ -10,19 +10,24 @@ use std::os::unix::fs::symlink;
 use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use dk::{Error, Map, Value, json};
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 
 use super::bench::{AUTOMATIC_RPM, Bench, CURVE, flat, stat, until};
-use crate::core::Root;
-use crate::core::testing::alone;
+use crate::core::testing::{alone, env, op, run};
+use crate::core::work::Kind;
+use crate::core::{Env, Module, Name, Root};
 use crate::fan::client::{Client, Local};
 use crate::fan::hwmon::{Attributes, fault};
-use crate::fan::policy::{BALANCED, HARD_MAX_C};
+use crate::fan::policy::{BALANCED, HARD_MAX_C, Settings};
 use crate::fan::system::{Channel, Host, Times, fan_unowned, monotonic, sleep};
-use crate::fan::{Hardware, Watchdog};
+use crate::fan::{Fan, Hardware, Watchdog};
+
+/// Whose name makes a sensor the GPU's.
+const GPU: &str = "sys/class/hwmon/hwmon1/name";
 
 fn pid(client: &Client, which: &str) -> Pid {
     Pid::from_raw(client.snapshot()[which].as_i64().unwrap() as i32)
@@ -144,6 +149,20 @@ fn a_killed_backup_ends_the_session() {
     assert_eq!(ended(&client, 1.0).0, "retry");
 }
 
+/// A session at 0 % (a forced stop, the worst to be left with) whose two processes are killed.
+fn killed(bench: &Bench, order: [&str; 2]) -> Client {
+    let client = bench.running_at(&flat(0, 100));
+    for process in order {
+        bench.send(pid(&client, process), Signal::SIGSTOP).unwrap(); // neither sees the end of the other
+    }
+    for process in order {
+        send(&client, process, Signal::SIGKILL);
+    }
+    assert!(until(2.0, || fan_unowned(&bench.root())));
+    assert_eq!(bench.duty(), Some(0));
+    client
+}
+
 /// Nobody is left to release the fan, so its next session does, whichever of the two died first.
 #[test]
 fn the_next_session_frees_what_two_killed_processes_left() {
@@ -152,16 +171,8 @@ fn the_next_session_frees_what_two_killed_processes_left() {
         ["backup_pid", "guardian_pid"],
     ] {
         let bench = Bench::new();
-        let client = bench.running_at(&flat(0, 100));
+        let client = killed(&bench, order);
         let folder = bench.run(client.snapshot()["session"].as_str().unwrap());
-        for process in order {
-            bench.send(pid(&client, process), Signal::SIGSTOP).unwrap(); // neither sees the end of the other
-        }
-        for process in order {
-            send(&client, process, Signal::SIGKILL);
-        }
-        assert!(until(2.0, || fan_unowned(&bench.root())));
-        assert_eq!(bench.duty(), Some(0)); // a forced stop, the worst to be left with
         let began = monotonic();
         assert!(client.close().is_err()); // no proof
         assert!(monotonic() - began < 1.0, "nobody is left to wait for");
@@ -172,6 +183,70 @@ fn the_next_session_frees_what_two_killed_processes_left() {
         next.close().unwrap();
         bench.released(0.5);
     }
+}
+
+/// The next session frees the fan before it reads anything that may fail.
+#[test]
+fn a_failed_first_reading_never_leaves_an_old_duty() {
+    for (failure, class) in [
+        ("no sensor", "Retry"),
+        ("too hot", "RuntimeError"),
+        ("no tach", "RuntimeError"),
+    ] {
+        let bench = Bench::new();
+        killed(&bench, ["guardian_pid", "backup_pid"]);
+        match failure {
+            "no sensor" => bench.scratch.write(GPU, "nvme\n"),
+            "too hot" => bench.heat(106, 44),
+            _ => bench.mark("tach", "none"),
+        }
+        let error = bench.client().start().unwrap_err();
+        assert_eq!(bench.duty(), None, "{failure}: {error:?}");
+        assert_eq!(error.name(), class, "{failure}: {error:?}");
+        assert!(bench.freed(0.5));
+    }
+}
+
+/// The module over the real processes.
+async fn begun(bench: &Bench, env: &Env, enabled: bool) -> Fan {
+    let mut state = Settings::default().to_json();
+    state["enabled"] = json!(enabled);
+    let saved = json!({ "state": state }).to_string();
+    bench.scratch.write("settings/fan_settings.json", saved);
+    let fan = Fan::with(Arc::new(Local(bench.host())));
+    let start = op(env, Name::Fan, Kind::Start).0;
+    fan.start(start).await.unwrap();
+    fan
+}
+
+#[test]
+fn a_curve_goes_on_once_the_missing_sensor_is_back() {
+    run(async {
+        let bench = Bench::new();
+        killed(&bench, ["guardian_pid", "backup_pid"]);
+        bench.scratch.write(GPU, "nvme\n");
+        let env = env(&bench.scratch);
+        let fan = begun(&bench, &env, true).await;
+        let wait = || tokio::time::sleep(Duration::from_millis(100));
+        while env.diag.find("session_ended").is_none() {
+            wait().await;
+        }
+        assert_eq!(bench.duty(), None);
+        bench.scratch.write(GPU, "amdgpu\n");
+        for _ in 0..50 {
+            wait().await;
+        }
+        assert_eq!(bench.duty(), Some(38));
+        let state = op(&env, Name::Fan, Kind::Work).0;
+        let state = fan.call(state, "fan_get_state", vec![]).await.unwrap();
+        assert_eq!(state["settings"]["enabled"], true);
+        assert_eq!(state["error"], "");
+        fan.closing();
+        fan.unload(op(&env, Name::Fan, Kind::Cleanup).0)
+            .await
+            .unwrap();
+        bench.released(0.5);
+    });
 }
 
 /// Killed one after the other, the second has time to release.
