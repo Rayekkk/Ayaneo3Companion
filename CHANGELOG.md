@@ -73,6 +73,8 @@ All notable changes to AYANEO 3 Companion, newest first.
   the plugin is removed. Before, it could stay at the old speed, even stopped.
 - The same goes for turning Fan Control off right after a crash and for a change that fails because of one; a release
   that does not work at once is tried again for almost a minute.
+- After a crash, once the firmware is seen to control the fan again, a speed that another fan tool sets later is left
+  alone. Before, the next start of the plugin could reset it.
 - A fan process that ends while Fan Control is starting is started again; it could turn Fan Control off for good.
 - Fan Control is blocked only by a fan controller that is actually running, not by a program that merely mentions one
   in its arguments, such as a log viewer or `systemctl status`; `python -m hhd` is now recognised too.
