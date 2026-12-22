@@ -73,6 +73,7 @@ All notable changes to AYANEO 3 Companion, newest first.
 **Display**
 - Updating the plugin with the OLED fix on no longer asks for a Gaming Mode restart when gamescope already uses the
   same definition.
+- The HDR brightness is corrected also when the display data could not be read at the first try.
 - Restarting Gaming Mode or changing the EDID now requires AYANEO 3 and a known Gaming Mode user; otherwise it is
   refused.
 

@@ -142,8 +142,8 @@ fn user(op: &Op) -> Result<Account, Error> {
 }
 
 /// Open a regular file, never through a link in its last part and without waiting on a pipe; with `owner`, only that
-/// user's.
-fn user_file(path: &Path, owner: Option<u32>, write: bool) -> Option<File> {
+/// user's. `None`: there is no such file; an error: it cannot be opened now.
+fn user_file(path: &Path, owner: Option<u32>, write: bool) -> Result<Option<File>, Error> {
     let mut options = File::options();
     options.read(true).write(write);
     #[cfg(unix)]
@@ -152,18 +152,22 @@ fn user_file(path: &Path, owner: Option<u32>, write: bool) -> Option<File> {
         use std::os::unix::fs::OpenOptionsExt;
         options.custom_flags((OFlag::O_NOFOLLOW | OFlag::O_NONBLOCK | OFlag::O_NOCTTY).bits());
     }
-    let file = options.open(path).ok()?;
-    let info = file.metadata().ok()?;
+    let is_file = |info: std::fs::Metadata| info.is_file();
+    if !std::fs::symlink_metadata(path).is_ok_and(is_file) {
+        return Ok(None);
+    }
+    let file = options.open(path)?;
+    let info = file.metadata()?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
         if owner.is_some_and(|owner| owner != info.uid()) {
-            return None;
+            return Ok(None);
         }
     }
     #[cfg(not(unix))]
     let _ = owner;
-    info.is_file().then_some(file)
+    Ok(info.is_file().then_some(file))
 }
 
 /// Run `io` as the user.
@@ -324,26 +328,29 @@ fn edid_path(user: &Account) -> PathBuf {
     user.home.join(".config/gamescope/edid.bin")
 }
 
-fn read_edid(user: &Account, write: bool) -> Option<(File, Vec<u8>)> {
+fn read_edid(user: &Account, write: bool) -> Result<Option<(File, Vec<u8>)>, Error> {
     use std::io::Read;
-    let mut file = user_file(&edid_path(user), Some(user.uid), write)?;
-    let size = file.metadata().ok()?.len();
+    let Some(mut file) = user_file(&edid_path(user), Some(user.uid), write)? else {
+        return Ok(None);
+    };
+    let size = file.metadata()?.len();
     if !edid::plausible(size) {
-        return None;
+        return Ok(None);
     }
     let mut data = vec![0; size as usize];
-    file.read_exact(&mut data).ok()?;
-    Some((file, data))
+    file.read_exact(&mut data)?;
+    Ok(Some((file, data)))
 }
 
 fn edid_nits(user: &Account) -> i64 {
-    read_edid(user, false).map_or(0, |(_, data)| edid::nits(&data))
+    let read = read_edid(user, false).ok().flatten(); // the monitor logs why not
+    read.map_or(0, |(_, data)| edid::nits(&data))
 }
 
 /// Correct the peak in the EDID gamescope published; another display's is left alone.
 fn correct_edid(op: &Op) -> Result<(), Error> {
     op.require("EDID correction")?;
-    let Some((mut file, before)) = read_edid(&user(op)?, true) else {
+    let Some((mut file, before)) = read_edid(&user(op)?, true)? else {
         return Ok(());
     };
     if let Some(after) = edid::patched(&before).filter(|after| *after != before) {

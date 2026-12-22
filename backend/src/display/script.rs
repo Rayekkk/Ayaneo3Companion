@@ -107,7 +107,7 @@ impl Found {
 
 fn read(path: &Path, owner: Option<u32>) -> Option<Vec<u8>> {
     use std::io::Read;
-    let file = user_file(path, owner, false)?;
+    let file = user_file(path, owner, false).ok()??;
     let mut data = vec![];
     file.take(MAX_BYTES + 1).read_to_end(&mut data).ok()?;
     (data.len() as u64 <= MAX_BYTES).then_some(data)

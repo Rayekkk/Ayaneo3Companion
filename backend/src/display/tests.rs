@@ -573,6 +573,38 @@ fn the_edid_of_every_session_is_corrected_while_the_fix_is_on() {
     });
 }
 
+#[cfg(unix)]
+#[test]
+fn an_edid_that_could_not_be_read_is_tried_again() {
+    use std::os::unix::fs::PermissionsExt;
+    if nix::unistd::geteuid().is_root() {
+        return; // it may read everything
+    }
+    run(async {
+        let console = Console::new();
+        let (before, after) = edid_pair();
+        console.root.write(EDID, &before);
+        let edid = console.root.0.join(EDID);
+        let mode = |mode| std::fs::set_permissions(&edid, PermissionsExt::from_mode(mode)).unwrap();
+        mode(0);
+        console.set(true, false).await.unwrap();
+        console.start().await;
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        mode(0o600); // its stat is as before
+        assert_eq!(std::fs::read(&edid).unwrap(), before);
+        let failed = console.env.diag.find("edid_check").unwrap();
+        assert_eq!(failed["error"]["errno"], 13);
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        assert_eq!(std::fs::read(&edid).unwrap(), after);
+        // none at all, or a link, is nothing to try again
+        std::fs::remove_file(&edid).unwrap();
+        std::os::unix::fs::symlink("elsewhere", &edid).unwrap();
+        let logged = console.env.diag.records().len();
+        tokio::time::sleep(Duration::from_secs(200)).await;
+        assert_eq!(console.env.diag.records().len(), logged);
+    });
+}
+
 #[test]
 fn an_unchanged_stat_is_not_read_again() {
     let console = Console::new();
@@ -899,7 +931,7 @@ fn a_fifo_in_place_of_a_definition_is_refused_without_waiting() {
     let owner = nix::unistd::geteuid().as_raw();
     let (sender, receiver) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let _ = sender.send(user_file(&path, Some(owner), false).is_none());
+        let _ = sender.send(user_file(&path, Some(owner), false).unwrap().is_none());
     });
     let refused = receiver
         .recv_timeout(Duration::from_secs(5))
