@@ -21,7 +21,7 @@ use crate::core::testing::Scratch;
 use crate::fan::client::Client;
 use crate::fan::hwmon::{Attributes, Hwmon, fault, pause, pct_for};
 use crate::fan::policy::{BALANCED, Curve, expected_rpm};
-use crate::fan::sleep::SleepGuard;
+use crate::fan::sleep::{Login, SleepGuard};
 use crate::fan::system::{Host, Times, fan_unowned, monotonic, sleep};
 use crate::fan::{Watchdog, backup, guardian};
 
@@ -140,6 +140,9 @@ impl Host for Fake {
     fn sleep(&self) -> Result<Box<dyn SleepGuard>, Error> {
         if self.marked("sleep-in-progress").is_some() {
             return Err(pause("Sleep is preparing; fan control remains off."));
+        }
+        if self.marked("no-bus").is_some() {
+            return Ok(Box::new(Login::open(Path::new("/nowhere/bus"))?));
         }
         let mine = self.marker(&format!("inhibitor-{}", std::process::id()));
         std::fs::write(&mine, "")?;

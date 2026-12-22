@@ -18,9 +18,10 @@ use nix::fcntl::OFlag;
 use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
 use nix::sys::socket::{MsgFlags, recv, send};
 
-use super::hwmon::{Attributes, Ec, Hwmon, fault, platform_check, retry};
+use super::hwmon::{Attributes, Ec, Hwmon, fault, outcome_of, platform_check, retry};
 use super::sleep::{Login, SleepGuard};
 use crate::core::{Root, device};
+use crate::diag::shown;
 
 /// How often the sensors are read, and how long that may take.
 pub const SAMPLE_S: f64 = 0.25;
@@ -98,6 +99,14 @@ pub fn monotonic() -> f64 {
     use nix::time::{ClockId, clock_gettime};
     let now = clock_gettime(ClockId::CLOCK_MONOTONIC).map(Duration::from);
     now.unwrap_or_default().as_secs_f64()
+}
+
+/// For a session that starts: a bus or login1 that fails now may just be restarting, so it is worth a retry.
+pub fn protection(host: &dyn Host) -> Result<Box<dyn SleepGuard>, Error> {
+    host.sleep().map_err(|error| match outcome_of(&error) {
+        "pause" => error,
+        _ => retry(shown(&error)),
+    })
 }
 
 /// In a process without an event loop.

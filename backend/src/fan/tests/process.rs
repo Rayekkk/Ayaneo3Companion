@@ -249,6 +249,30 @@ fn a_curve_goes_on_once_the_missing_sensor_is_back() {
     });
 }
 
+/// As while login1 or the bus restarts.
+#[test]
+fn a_curve_goes_on_once_the_system_bus_is_back() {
+    run(async {
+        let bench = Bench::new();
+        bench.mark("no-bus", "");
+        let env = env(&bench.scratch);
+        let fan = begun(&bench, &env, true).await;
+        let wait = || tokio::time::sleep(Duration::from_millis(100));
+        while env.diag.find("session_ended").is_none() {
+            wait().await;
+        }
+        bench.unmark("no-bus");
+        for _ in 0..50 {
+            wait().await;
+        }
+        assert_eq!(bench.duty(), Some(38));
+        fan.closing();
+        let end = op(&env, Name::Fan, Kind::Cleanup).0;
+        fan.unload(end).await.unwrap();
+        bench.released(0.5);
+    });
+}
+
 /// With Fan Control off and at an uninstall nothing else would ever free the fan.
 #[test]
 fn an_old_duty_is_released_without_a_temperature() {

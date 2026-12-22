@@ -14,7 +14,9 @@ use super::guardian::{Term, stop_release};
 use super::hwmon::{Ec, TIMED_OUT, fault, outcome_of};
 use super::policy::{HARD_MAX_C, MAX_PCT};
 use super::sleep::SleepGuard;
-use super::system::{Files, Host, Sensors, any_readable, monotonic, open_fan, readable};
+use super::system::{
+    Files, Host, Sensors, any_readable, monotonic, open_fan, protection, readable,
+};
 use crate::core::Clock;
 use crate::diag::{Diag, Key, shown};
 
@@ -71,7 +73,7 @@ impl Backup<'_> {
         let ec = self.ec.insert(open_fan(self.host)?);
         let sensors = self.sensors.insert(Sensors::open(&self.host.root())?);
         // its own connection and inhibitor: the guardian's end with the guardian
-        let guard = self.guard.insert(self.host.sleep()?);
+        let guard = self.guard.insert(protection(self.host)?);
         sensors.read()?;
         if !ec.transaction(Ec::status)?.drive.is(None) {
             return Err(fault("Backup readiness requires firmware automatic."));

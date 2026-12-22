@@ -25,7 +25,7 @@ use super::policy::{Curve, CurveControl, HARD_MAX_C, MAX_PCT, stop_timed_out, va
 use super::sleep::SleepGuard;
 use super::system::{
     Channel, Files, Host, SAMPLE_S, Sensors, Temperatures, check_owners, monotonic, open_fan, os,
-    own_fan, readable, sleep,
+    own_fan, protection, readable, sleep,
 };
 use crate::core::{Clock, Root};
 use crate::diag::{Diag, Key, shown};
@@ -376,11 +376,7 @@ impl Session<'_> {
         command.stdin(Stdio::null()).stdout(Stdio::null());
         self.child = Some(command.stderr(Stdio::null()).spawn()?);
         drop((its_end, me));
-        let guard = self.host.sleep().map_err(|error| match error.is_os() {
-            true => retry(shown(&error)),
-            false => error,
-        });
-        self.guard = Some(guard?);
+        self.guard = Some(protection(self.host)?);
         let mut byte = [0];
         if readable(ready.as_fd(), 1.0)? {
             nix::unistd::read(&ready, &mut byte).map_err(os)?;
