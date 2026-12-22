@@ -43,6 +43,8 @@ const RETRY_LIMIT: usize = 3;
 const RETRY_WINDOW: Duration = Duration::from_secs(600);
 const BACKOFF_S: [u64; 5] = [1, 2, 5, 10, 30];
 const FAN_CONTROL: &str = "Fan Control";
+const LEFTOVER_FAILED: &str = "Leftover fan override release failed:";
+const RELEASED: &str = "Firmware automatic restored by a release-only session.";
 const POLL: Duration = Duration::from_millis(500);
 const READING_MAX_AGE_S: f64 = 2.5;
 /// The manual fan mode of 1.2.x: its guard, a transient unit, and that guard's folder.
@@ -174,6 +176,7 @@ impl Fan {
             client: RefCell::default(),
             monitor: RefCell::default(),
             monitoring: Cell::new(false),
+            owed: Cell::new(false),
             store: RefCell::default(),
             now: RefCell::default(),
         }))
@@ -189,6 +192,8 @@ struct Control {
     monitor: RefCell<Option<Monitor>>,
     /// False once the monitor gave up (or never ran).
     monitoring: Cell<bool>,
+    /// An old duty of ours may still be set, and nothing has proven its release yet.
+    owed: Cell<bool>,
     store: RefCell<Option<Store>>,
     now: RefCell<Now>,
 }
@@ -397,9 +402,13 @@ impl Control {
                 };
                 self.save_off(&op, reason).await;
                 if unstarted {
-                    self.release_unstarted(&op).await;
+                    self.release_and_tell(&op, "start_failed").await;
                 }
-                return Ok(());
+                drop(_changing);
+                return match self.owed.get() {
+                    true => self.keep_releasing(op).await,
+                    false => Ok(()),
+                };
             }
             let note = match outcome.as_str() {
                 "pause" => "Fan Control paused; resuming automatically.",
@@ -431,10 +440,7 @@ impl Control {
     /// killed) the override may still be set, also over a warm reboot: a session that only releases frees it. `Some`:
     /// it had to, with the note about it.
     async fn close_client(&self, op: &Op) -> Result<Option<String>, Error> {
-        let Some(client) = self.client() else {
-            return Ok(None);
-        };
-        let Err(error) = op.blocking(move |_| client.close()).await else {
+        let Err(error) = self.end_client(op).await else {
             return Ok(None);
         };
         if self.closing.get() {
@@ -443,14 +449,23 @@ impl Control {
         let error = shown(&error);
         if let Err(failed) = self.release_orphan(op, "session_end").await {
             return Err(fault(format!(
-                "{error} Leftover fan override release failed: {}",
+                "{error} {LEFTOVER_FAILED} {}",
                 shown(&failed)
             )));
         }
-        *self.client.borrow_mut() = None;
-        Ok(Some(format!(
-            "{error} Firmware automatic restored by a release-only session."
-        )))
+        Ok(Some(format!("{error} {RELEASED}")))
+    }
+
+    /// `Ok`: there is no session, or it ended with the fan proven to be back.
+    async fn end_client(&self, op: &Op) -> Result<(), Error> {
+        let Some(client) = self.client() else {
+            return Ok(());
+        };
+        let ended = op.blocking(move |_| client.close()).await;
+        if ended.is_err() {
+            self.owed.set(true);
+        }
+        ended
     }
 
     /// A session that only releases: its start takes the override back, its end proves it.
@@ -470,27 +485,21 @@ impl Control {
                 }
             })
             .await;
-        if let Err(error) = &released {
-            op.event("orphan_release_failed")
+        self.owed.set(released.is_err());
+        match &released {
+            Ok(()) => *self.client.borrow_mut() = None, // one without a proof needs none any more
+            Err(error) => op
+                .event("orphan_release_failed")
                 .failure()
                 .error(error)
                 .with(Key::Stage, stage)
-                .log();
+                .log(),
         }
         released
     }
 
-    /// A start that failed may not have got rid of an old duty, and with the fan off nothing else would: one more try.
-    async fn release_unstarted(&self, op: &Op) {
-        if let Err(error) = self.release_leftover(op, false, "start_failed").await {
-            let error = shown(&error);
-            let text = format!(" Leftover fan override release failed: {error}");
-            self.now.borrow_mut().error.push_str(&text);
-        }
-    }
-
     /// How a session that failed with `error` counts, and why; by then the firmware has the fan, or it is a fault. Not
-    /// so after a start that failed: an old duty may still be set ([`Self::release_unstarted`]).
+    /// so after a start that failed: an old duty may still be set.
     async fn end_session(&self, op: &Op, error: Error) -> (String, String) {
         let Some(client) = self.client() else {
             // a start that failed: there is no session to end
@@ -547,9 +556,7 @@ impl Control {
 
     async fn start_session(&self, op: &Op) -> Result<(), Error> {
         self.check_open()?;
-        if let Some(client) = self.client() {
-            op.blocking(move |_| client.close()).await?;
-        }
+        self.end_client(op).await?;
         self.check_open()?;
         let client = self.hardware.watchdog();
         *self.client.borrow_mut() = Some(client.clone());
@@ -569,6 +576,7 @@ impl Control {
             *self.client.borrow_mut() = None;
             return Err(error);
         }
+        self.owed.set(false); // its start releases what was left
         op.event("watchdog_ready")
             .with(Key::Stage, "readiness")
             .log();
@@ -593,10 +601,7 @@ impl Control {
     async fn shutdown(&self, op: &Op) -> Result<(), Error> {
         self.stop_monitor().await;
         self.forget_applied();
-        match self.client() {
-            Some(client) => op.blocking(move |_| client.close()).await,
-            None => Ok(()),
-        }
+        self.end_client(op).await
     }
 
     async fn begin(self: &Rc<Self>, op: &Op) {
@@ -622,6 +627,7 @@ impl Control {
     }
 
     async fn resume_choice(self: &Rc<Self>, op: &Op, legacy: bool) -> Result<(), Error> {
+        self.owed.set(self.owed.get() || legacy);
         // what cannot be read stays as it is, and the fan off, until the user saves a curve
         if !self.now.borrow().unreadable && self.enabled() {
             let last = self.last_session(op).await?;
@@ -641,12 +647,76 @@ impl Control {
         if self.closing.get() || self.enabled() {
             return Ok(());
         }
-        // the fan stays off: free it once from what a killed session left
-        if let Err(error) = self.release_leftover(op, legacy, "startup").await {
-            let error = shown(&error);
-            self.set_error(format!("Leftover fan override release failed: {error}"));
+        self.free_leftover(op, "startup").await;
+        Ok(())
+    }
+
+    /// The fan is off, so no session will free it from what a killed one left: do it now, if need be with a few more
+    /// tries.
+    async fn free_leftover(self: &Rc<Self>, op: &Op, stage: &str) {
+        self.release_and_tell(op, stage).await;
+        self.release_later(op);
+    }
+
+    async fn release_and_tell(&self, op: &Op, stage: &str) {
+        if self.closing.get() {
+            return; // a stop is quick; the uninstall or the next start releases what is left
+        }
+        match self.release_leftover(op, stage).await {
+            Ok(()) => self.tell_released(),
+            Err(error) => {
+                let before = self.now.borrow().error.clone();
+                let before = before.split(LEFTOVER_FAILED).next().unwrap_or_default();
+                let text = format!("{} {LEFTOVER_FAILED} {}", before.trim_end(), shown(&error));
+                self.set_error(text.trim_start());
+            }
+        }
+    }
+
+    /// Once nothing is owed, the text no longer says that a release failed.
+    fn tell_released(&self) {
+        let error = self.now.borrow().error.clone();
+        if !self.owed.get()
+            && let Some((before, _)) = error.split_once(LEFTOVER_FAILED)
+        {
+            self.set_error(match before {
+                "" => String::new(),
+                before => format!("{before}{RELEASED}"),
+            });
+        }
+    }
+
+    fn release_later(self: &Rc<Self>, op: &Op) {
+        if self.owed.get() && !self.closing.get() {
+            let me = self.clone();
+            *self.monitor.borrow_mut() = Some(op.monitor(move |op| me.keep_releasing(op)));
+        }
+    }
+
+    /// The fan is off and may still run at an old speed: a few more tries.
+    /// shortcut: five within a minute, then only the next change, start or uninstall; more once one is seen to fail longer.
+    async fn keep_releasing(self: Rc<Self>, op: Op) -> Result<(), Error> {
+        for seconds in BACKOFF_S {
+            op.sleep(Duration::from_secs(seconds)).await?;
+            let _changing = self.changing.lock().await;
+            if self.closing.get() || self.enabled() {
+                return Ok(());
+            }
+            let _ = self.release_leftover(&op, "retry").await; // logged there
+            if !self.owed.get() {
+                self.tell_released();
+                return Ok(());
+            }
         }
         Ok(())
+    }
+
+    /// After a change that failed and left the fan off.
+    async fn free_after_failure(self: &Rc<Self>, op: &Op) {
+        match self.client() {
+            None => self.free_leftover(op, "start_failed").await,
+            Some(_) => self.release_later(op), // its end was just tried
+        }
     }
 
     async fn last_session(&self, op: &Op) -> Result<Map<String, Value>, Error> {
@@ -656,24 +726,24 @@ impl Control {
 
     /// Give the fan back when a duty is set that nobody holds and that is surely ours, or when one that is ours may
     /// still be set because the fan cannot be read. Another fan tool (such as a plugin, which the look at the processes
-    /// cannot tell) must not lose its own.
-    async fn release_leftover(&self, op: &Op, legacy: bool, stage: &str) -> Result<(), Error> {
-        let seen = self.read_automatic(op).await?;
-        let state = seen.pointer("/ownership/state").and_then(Value::as_str);
-        if matches!(state, Some("firmware_auto" | "foreign_owner")) {
-            return Ok(());
-        }
+    /// cannot tell) must not lose its own. What could not be released stays owed.
+    async fn release_leftover(&self, op: &Op, stage: &str) -> Result<(), Error> {
         let last = self.last_session(op).await?;
-        let ours = !last.is_empty() && last.get("automatic") != Some(&json!(true));
-        if !legacy && !ours {
-            if state == Some("external_override") {
-                op.event("foreign_override_left")
-                    .with(Key::Stage, stage)
-                    .log();
-            }
-            return Ok(());
+        let unproven = !last.is_empty() && last.get("automatic") != Some(&json!(true));
+        let ours = self.owed.get() || unproven;
+        self.owed.set(ours);
+        let seen = self.read_automatic(op).await?;
+        match seen.pointer("/ownership/state").and_then(Value::as_str) {
+            Some("firmware_auto") => self.owed.set(false),
+            Some("foreign_owner") => {} // nothing is written beside another program
+            _ if ours => return self.release_orphan(op, stage).await,
+            Some("external_override") => op
+                .event("foreign_override_left")
+                .with(Key::Stage, stage)
+                .log(),
+            _ => {}
         }
-        self.release_orphan(op, stage).await
+        Ok(())
     }
 
     async fn read_automatic(&self, op: &Op) -> Result<Value, Error> {
@@ -685,10 +755,7 @@ impl Control {
         self.withdraw_lease();
         self.stop_monitor().await;
         let _changing = self.changing.lock().await;
-        match self.client() {
-            Some(client) => op.blocking(move |_| client.close()).await,
-            None => Ok(()),
-        }
+        self.end_client(op).await
     }
 
     /// The guardian releases the fan when the connection ends, whatever else the plugin still waits for.
@@ -773,6 +840,7 @@ impl Control {
             self.may_enable(op).await?;
         }
         let wanted = self.revised(|settings| settings.enabled = enabled);
+        let unstarted = self.client().is_none();
         if !enabled {
             // already now, so that the monitor starts nothing again even when the disk is full
             let mut now = self.now.borrow_mut();
@@ -788,6 +856,9 @@ impl Control {
             false => self.turn_off(op, wanted).await,
         };
         let Err(error) = switched else {
+            if !enabled && unstarted {
+                self.free_leftover(op, "switched_off").await; // no session has done it
+            }
             return Ok(());
         };
         self.set_error(shown(&error));
@@ -800,14 +871,15 @@ impl Control {
                 let text = format!(" {}", shown(&unsaved));
                 self.now.borrow_mut().error.push_str(&text);
             }
-            let unstarted = self.client().is_none();
-            self.shutdown(op).await?;
-            if unstarted {
-                self.release_unstarted(op).await;
+            let ended = self.shutdown(op).await;
+            self.free_after_failure(op).await;
+            ended?;
+        } else {
+            if let Err(open) = self.shutdown(op).await {
+                let text = format!(" {}", shown(&open));
+                self.now.borrow_mut().error.push_str(&text);
             }
-        } else if let Err(open) = self.shutdown(op).await {
-            let text = format!(" {}", shown(&open));
-            self.now.borrow_mut().error.push_str(&text);
+            self.free_after_failure(op).await;
         }
         Err(error)
     }
@@ -942,7 +1014,7 @@ impl Control {
     }
 
     async fn save_assignment(
-        &self,
+        self: &Rc<Self>,
         op: &Op,
         assign: &Value,
         expected: &Value,
@@ -971,8 +1043,9 @@ impl Control {
         let off = self.revised(|settings| settings.enabled = false);
         self.now.borrow_mut().settings = off.clone();
         let saved = self.persist(op, off).await;
-        self.shutdown(op).await?;
-        saved?;
+        let ended = self.shutdown(op).await;
+        self.free_after_failure(op).await;
+        ended.and(saved)?;
         Err(error)
     }
 
@@ -1074,6 +1147,6 @@ impl Module for Fan {
     /// `unload` gave the fan back, unless both processes had been killed: then nothing else would any more. The choice
     /// stays saved.
     fn uninstall(&self, op: Op) -> Fut<'_, ()> {
-        Box::pin(async move { self.0.release_leftover(&op, false, "uninstall").await })
+        Box::pin(async move { self.0.release_leftover(&op, "uninstall").await })
     }
 }

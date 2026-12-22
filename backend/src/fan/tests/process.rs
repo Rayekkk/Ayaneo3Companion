@@ -323,6 +323,24 @@ fn a_start_that_cannot_release_at_first_leaves_no_old_duty() {
     });
 }
 
+/// Turned off before its first session, which would have released it.
+#[test]
+fn an_old_duty_goes_also_when_the_fan_is_turned_off_right_after_the_start() {
+    run(async {
+        let bench = Bench::new();
+        killed(&bench, ["guardian_pid", "backup_pid"]);
+        assert_eq!(bench.duty(), Some(0));
+        let env = env(&bench.scratch);
+        let fan = begun(&bench, &env, true).await;
+        let off = op(&env, Name::Fan, Kind::Work).0;
+        let state = fan.call(off, "fan_set_enabled", vec![json!(false)]);
+        let state = state.await.unwrap();
+        assert_eq!(state["ownership"]["state"], "firmware_auto");
+        assert_eq!(state["error"], "");
+        bench.released(0.5);
+    });
+}
+
 /// Killed one after the other, the second has time to release.
 #[test]
 fn the_one_that_lives_longer_releases() {

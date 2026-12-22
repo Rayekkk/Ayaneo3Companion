@@ -5,7 +5,8 @@
 
 use std::cell::RefCell;
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
@@ -33,6 +34,13 @@ struct World {
     closes: VecDeque<Result<(), Error>>,
     timeout: Option<Error>,
     gone: bool,
+    /// Sessions so far, and how many of them had both processes killed.
+    sessions: usize,
+    killed: usize,
+    /// The duty of a killed one is still set.
+    left: bool,
+    /// So many looks and starts find the fan like this.
+    trouble: (&'static str, u32),
     /// The next call of a guardian tells here that it runs and waits for an answer.
     held: Option<(mpsc::Sender<()>, mpsc::Receiver<()>)>,
     log: Vec<String>,
@@ -49,6 +57,12 @@ impl Fake {
     fn log(&self, what: impl Into<String>) {
         self.world().log.push(what.into());
     }
+
+    fn trouble(&self) -> Option<&'static str> {
+        let trouble = &mut self.world().trouble;
+        trouble.1 = trouble.1.checked_sub(1)?;
+        Some(trouble.0)
+    }
 }
 
 impl Hardware for Fake {
@@ -61,14 +75,21 @@ impl Hardware for Fake {
     }
 
     fn read_automatic(&self) -> Value {
-        let mut world = self.world();
-        world.log.push("look".into());
-        world.seen.clone()
+        self.log("look");
+        if let Some(state) = self.trouble() {
+            return seen(state, true, "Some reason.");
+        }
+        let world = self.world();
+        match world.left {
+            true => seen("external_override", false, ""),
+            false => world.seen.clone(),
+        }
     }
 
     fn watchdog(&self) -> Arc<dyn Watchdog> {
         Arc::new(Session {
             world: self.clone(),
+            number: AtomicUsize::new(0),
             state: Mutex::default(),
             withdrawn: AtomicBool::new(false),
         })
@@ -77,6 +98,8 @@ impl Hardware for Fake {
 
 struct Session {
     world: Fake,
+    /// From 1 on, once it was started.
+    number: AtomicUsize,
     state: Mutex<Map<String, Value>>,
     withdrawn: AtomicBool,
 }
@@ -87,7 +110,16 @@ impl Session {
         self.state.lock().unwrap().extend(state);
     }
 
+    fn killed(&self) -> bool {
+        (1..=self.world.world().killed).contains(&self.number.load(Ordering::Relaxed))
+    }
+
     fn check(&self) -> Result<(), Error> {
+        if self.killed() {
+            self.set(
+                json!({"kind": "disconnected", "active": false, "automatic": false, "error": LOST}),
+            );
+        }
         let state = self.snapshot();
         match ["closed", "disconnected"].map(|kind| state.get("kind") == Some(&json!(kind))) {
             [false, false] => Ok(()),
@@ -103,8 +135,16 @@ impl Watchdog for Session {
             json!({"kind": "ready", "active": false, "automatic": true, "override": null,
             "error": ""}),
         );
-        let result = self.world.world().starts.pop_front();
-        result.unwrap_or(Ok(()))
+        if self.world.trouble().is_some() {
+            return Err(fault("Some reason."));
+        }
+        let mut world = self.world.world();
+        world.sessions += 1;
+        self.number.store(world.sessions, Ordering::Relaxed);
+        world.starts.pop_front().unwrap_or(Ok(()))?;
+        world.left = false;
+        world.last["automatic"] = json!(true);
+        Ok(())
     }
 
     fn pump(&self) -> Result<(), Error> {
@@ -125,6 +165,7 @@ impl Watchdog for Session {
         self.check()?;
         let result = self.world.world().configures.pop_front();
         result.unwrap_or(Ok(()))?;
+        self.world.world().last["automatic"] = json!(!enabled);
         self.set(
             json!({"kind": "configured", "active": enabled, "automatic": !enabled,
             "override": enabled.then_some(curve[0][1]), "rpm": 1790, "sampled_at": 99.0,
@@ -153,6 +194,9 @@ impl Watchdog for Session {
 
     fn close(&self) -> Result<(), Error> {
         self.world.log("close");
+        if self.killed() {
+            return Err(fault(LOST));
+        }
         let result = self.world.world().closes.pop_front();
         result.unwrap_or(Ok(()))?;
         self.set(json!({"kind": "closed", "active": false, "automatic": true, "override": null}));
@@ -160,7 +204,7 @@ impl Watchdog for Session {
     }
 
     fn gone(&self) -> bool {
-        self.world.world().gone
+        self.killed() || self.world.world().gone
     }
 
     fn returncode(&self) -> Option<i32> {
@@ -198,6 +242,10 @@ impl Test {
             closes: VecDeque::new(),
             timeout: None,
             gone: false,
+            sessions: 0,
+            killed: 0,
+            left: false,
+            trouble: ("", 0),
             held: None,
             log: vec![],
         })));
@@ -730,17 +778,28 @@ fn an_unproven_release_is_done_again_and_then_off() {
 
         let test = Test::running().await;
         test.kill();
-        test.fake.world().starts = [Err(retry("busy"))].into();
-        test.wait(60.0).await;
+        test.fake.world().starts = (0..7).map(|_| Err(retry("busy"))).collect();
+        test.fake.world().last = json!({"session": "session-killed", "automatic": false});
+        test.fake.world().left = true;
+        test.wait(0.6).await;
         let text = format!("{LOST} Leftover fan override release failed: busy");
         assert_eq!(test.state().await["error"], text);
         assert_eq!(test.saved()["enabled"], false);
         assert!(test.env.diag.find("orphan_release_failed").is_some());
-        // turning it off once more tries once more
+        // it is tried five times more
+        test.did();
+        test.wait(300.0).await;
+        assert_eq!(test.did(), ["look", "start"].repeat(5));
+        assert_eq!(test.state().await["error"], text);
+        // turning it off once more does so again
         test.did();
         test.fake.world().closes = [Err(fault(LOST)), Err(fault(LOST))].into();
-        test.disable().await.unwrap();
-        assert_eq!(test.did(), ["close", "close", "start", "close", "look"]);
+        refused(test.disable().await, &text);
+        assert_eq!(test.did(), ["close", "close", "start", "close"]);
+        test.wait(1.1).await;
+        assert_eq!(test.did(), ["look", "start", "close"]);
+        let text = format!("{LOST} Firmware automatic restored by a release-only session.");
+        assert_eq!(test.state().await["error"], text);
     });
 }
 
@@ -828,18 +887,147 @@ fn what_we_left_is_released_once_at_the_start() {
     });
 }
 
+/// Both processes of a running curve are killed, and its last duty stays, also a stop. Whatever comes next, and
+/// however the fan answers at first: the firmware gets it back, and nothing takes it from a session of the user.
+#[test]
+fn what_two_killed_processes_left_is_never_forgotten() {
+    // "wait" is long enough to notice it, "full" a disk that takes nothing any more
+    let orders = [
+        "off",
+        "on",
+        "curve",
+        "assign",
+        "assign on",
+        "off on",
+        "off restart",
+        "full off",
+        "full assign",
+        "wait",
+        "wait off",
+        "wait off on",
+        "wait on",
+        "restart",
+        "restart off",
+        "restart off on",
+        "restart off restart",
+        "restart curve off",
+        "restart assign off",
+        "restart full off",
+        "restart wait off",
+        "restart wait on",
+    ];
+    let troubles = [
+        ("", 0),
+        ("unavailable", 1),
+        ("unavailable", 3),
+        ("foreign_owner", 1),
+        ("foreign_owner", 3),
+    ];
+    let mut failed = vec![];
+    for order in orders {
+        for (trouble, removed) in troubles.iter().flat_map(|t| [(*t, false), (*t, true)]) {
+            let case = format!("{order}, {trouble:?}, removed: {removed}");
+            let all = async {
+                let mut test = Test::running().await;
+                {
+                    let mut world = test.fake.world();
+                    world.killed = world.sessions;
+                    world.left = true;
+                    world.trouble = trouble;
+                }
+                let mut on = None;
+                for step in order.split(' ') {
+                    let revision = test.fan.0.now.borrow().settings.revision;
+                    let answer = match step {
+                        "off" => test.disable().await,
+                        "on" => test.enable().await,
+                        "curve" => {
+                            let save = json!(["global", curve(45), revision]);
+                            test.call("fan_save_curve", save).await
+                        }
+                        "assign" => {
+                            // together with another curve, so that the session has to be told
+                            test.fan.0.now.borrow_mut().settings.global[0][1] += 1;
+                            let save = json!([true, revision]);
+                            test.call("fan_save_assignment_mode", save).await
+                        }
+                        "restart" => {
+                            let _ = test.close().await;
+                            test.stops.borrow_mut().clear();
+                            test.fan = Fan::with(Arc::new(test.fake.clone()));
+                            test.start().await;
+                            continue;
+                        }
+                        "full" => {
+                            test.fill_disk();
+                            continue;
+                        }
+                        _ => {
+                            test.wait(1.5).await;
+                            continue;
+                        }
+                    };
+                    on = (step == "on").then_some(answer.is_ok());
+                }
+                if removed {
+                    let _ = test.close().await;
+                    let end = test.op(Kind::Cleanup);
+                    let ended = test.fan.uninstall(end).await;
+                    let world = test.fake.world();
+                    // what cannot be done says so, but for another program, which keeps the fan
+                    let foreign = trouble.0 == "foreign_owner";
+                    assert!(!world.left || ended.is_err() || foreign, "{case}");
+                    assert!(!world.left || trouble.1 > 0, "{case}");
+                    return;
+                }
+                test.wait(120.0).await;
+                assert!(!test.fake.world().left, "{case}: {:?}", test.did());
+                let state = test.state().await;
+                let enabled = state["settings"]["enabled"] == true;
+                // at once after the kill, On still finds the old session on
+                let started = on == Some(true) && order != "on";
+                assert!(!started || enabled, "{case}: {state}");
+                let owner = match enabled {
+                    true => "companion",
+                    false => "firmware_auto",
+                };
+                assert_eq!(state["ownership"]["state"], owner, "{case}: {state}");
+                let error = state["error"].as_str().unwrap();
+                assert!(!error.contains("release failed"), "{case}: {error}");
+                test.did();
+                test.wait(120.0).await;
+                assert_eq!(test.did(), [""; 0], "{case}");
+            };
+            if catch_unwind(AssertUnwindSafe(|| run(all))).is_err() {
+                failed.push(case.clone());
+            }
+        }
+    }
+    assert!(failed.is_empty(), "{failed:#?}");
+    // what 1.2.x left has no other sign than its folder
+    run(async {
+        let test = Test::saved_as(json!({"enabled": true}));
+        test.scratch.write("run/ayaneo3-companion/lease", "");
+        test.fake.world().left = true;
+        test.start().await;
+        test.disable().await.unwrap();
+        assert!(!test.fake.world().left);
+    });
+}
+
 /// With the fan off nothing else would free it any more.
 #[test]
 fn a_start_that_failed_for_good_leaves_no_duty_of_ours() {
     run(async {
         let pending = "Fan recovery is pending: Transient EC error";
+        let again = "Firmware automatic restored by a release-only session.";
         for (state, second, error) in [
             ("external_override", Ok(()), pending.to_owned()),
             ("unavailable", Ok(()), pending.to_owned()),
             (
                 "external_override",
                 Err(fault("busy")),
-                format!("{pending} Leftover fan override release failed: busy"),
+                format!("{pending} {again}"),
             ),
         ] {
             let test = Test::saved_as(json!({"enabled": true}));
@@ -852,7 +1040,10 @@ fn a_start_that_failed_for_good_leaves_no_duty_of_ours() {
             test.start().await;
             test.wait(60.0).await;
             let released = ["start", "look", "start", "close"];
-            assert_eq!(test.did(), released[..3 + usize::from(second.is_ok())]);
+            match second {
+                Ok(()) => assert_eq!(test.did(), released),
+                Err(_) => assert_eq!(test.did()[3..], released[1..]), // a second later
+            }
             assert_eq!(test.saved()["enabled"], false);
             assert_eq!(test.state().await["error"], error);
         }

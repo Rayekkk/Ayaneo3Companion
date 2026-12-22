@@ -69,6 +69,8 @@ All notable changes to AYANEO 3 Companion, newest first.
   half-way, so the fan cannot stay at a fixed speed.
 - Such a fan is also given back when a temperature cannot be read at that moment, also with Fan Control off and when
   the plugin is removed. Before, it could stay at the old speed, even stopped.
+- The same goes for turning Fan Control off right after a crash and for a change that fails because of one; a release
+  that does not work at once is tried again for almost a minute.
 - Fan Control is blocked only by a fan controller that is actually running, not by a program that merely mentions one
   in its arguments, such as a log viewer or `systemctl status`; `python -m hhd` is now recognised too.
 - Turning **Assign curves to TDP presets** off discards unsaved drafts of the preset curves; only the global curve's
