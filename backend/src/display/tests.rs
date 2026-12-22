@@ -487,6 +487,40 @@ fn a_restart_is_asked_for_by_what_gamescope_loaded() {
     });
 }
 
+/// An update takes the definition away and writes it anew; gamescope runs on with what it loaded.
+#[test]
+fn an_update_asks_for_a_restart_only_with_another_definition() {
+    run(async {
+        for (loaded, expected) in [(ours(), false), (ours() + "-- older\n", true)] {
+            let mut console = Console::new();
+            console.root.write("run/other", "");
+            console.root.write(SCRIPT, loaded);
+            console.written(SCRIPT, 600);
+            console.gamescope(42, 0);
+            for update in 0..3 {
+                console.start().await;
+                assert_eq!(console.script().unwrap(), ours());
+                let needed = console.look("screen_restart_needed").await;
+                assert_eq!(needed, expected, "after {update} updates");
+                console.update().await;
+                assert_eq!(console.script(), None);
+            }
+            // a note about another definition counts for nothing
+            let note = "run/ayaneo3companion-display";
+            if !expected {
+                let of_another = console.root.read(note).replace("42 50000 ", "42 50000 0");
+                console.root.write(note, of_another);
+                console.start().await;
+                assert_eq!(console.look("screen_restart_needed").await, true);
+                console.update().await;
+            }
+            console.gamescope(42, 100);
+            console.start().await;
+            assert_eq!(console.look("screen_restart_needed").await, true);
+        }
+    });
+}
+
 #[test]
 fn the_copy_in_etc_counts_as_loaded_when_it_moves() {
     run(async {

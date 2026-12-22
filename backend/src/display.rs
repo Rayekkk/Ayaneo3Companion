@@ -551,6 +551,7 @@ impl Module for Display {
     /// The EDID stays: gamescope makes it anew in its next session.
     fn uninstall(&self, op: Op) -> Fut<'_, ()> {
         Box::pin(async move {
+            self.remember(&op).await?;
             let ours = op
                 .blocking(|op| Ok(Found::of(&user(op)?).owned() || script::old_one(&op.env.root)));
             match ours.await? {

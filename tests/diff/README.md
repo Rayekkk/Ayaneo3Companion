@@ -48,6 +48,8 @@ Each with the test that fails on its behaviour, or the case that shows it.
 | Sound that began after one look at the start was cut by the speaker tuning. | It is looked for before each step that would cut it. | `a_game_that_starts_while_the_monitor_works_keeps_its_sound` |
 | What failed after a calibration was saved was told as a failed calibration. | It is a warning. | `what_fails_after_the_calibration_was_saved_is_only_a_warning` |
 | Speakers could stay with the calibration firmware, which does not protect them. | The normal one is loaded again until it is there. | `the_protecting_firmware_is_loaded_again_until_it_is_there` |
+| Every update with the OLED fix on asked for a restart of Gaming Mode, also when gamescope had loaded the same definition. | Which run loaded it is kept in `/run/ayaneo3companion-display`. | `an_update_asks_for_a_restart_only_with_another_definition` |
+| A session that began with a failed temperature reading left the duty of a killed one in place. | It releases first; without a temperature also when Fan Control is off and at an uninstall. | `a_failed_first_reading_never_leaves_an_old_duty`, `an_old_duty_is_released_without_a_temperature` |
 | The restart of Gaming Mode and the change of the EDID did not ask for the console. | They do. | `another_console_or_no_user_gets_nothing` |
 
 ## Differences that are intended

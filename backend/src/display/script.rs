@@ -28,6 +28,9 @@ const OLD_VERSIONS: [&str; 2] = [
 pub const MAX_BYTES: u64 = 32 * 1024;
 /// Its folder among the backups.
 pub const BACKUPS: &str = "display-definition";
+/// Which gamescope loaded which definition of ours, for the next start of the plugin: every update takes the file away
+/// and writes it anew, so its time says nothing then. In `/run`: it is true only for this boot's gamescope.
+const LOADED: &str = "run/ayaneo3companion-display";
 /// `/proc/<pid>/stat` counts in these on every x86 Linux (`USER_HZ`).
 const TICKS_PER_SECOND: u64 = 100;
 
@@ -174,6 +177,13 @@ struct Session {
     ticks: u64,
 }
 
+impl Session {
+    /// What [`LOADED`] says when this run loaded the definition as this version has it.
+    fn loaded_ours(self) -> String {
+        format!("{} {} {}", self.pid, self.ticks, dk::fs::sha256(OURS))
+    }
+}
+
 /// What is known about the running gamescope. It reads definitions only when it starts.
 #[derive(Default)]
 pub struct Gamescope {
@@ -208,8 +218,15 @@ impl Gamescope {
             let written = std::fs::symlink_metadata(path).and_then(|info| info.modified());
             written.is_ok_and(|written| written <= began) && Found::at(path, *owner).current()
         });
-        if loaded {
-            self.loaded = Some(session);
+        if self.loaded != Some(session) {
+            let note = root.path(LOADED);
+            if loaded {
+                // when this fails, the next update asks for a restart that is not needed
+                let _ = std::fs::write(note, session.loaded_ours());
+                self.loaded = Some(session);
+            } else if read_text(&note, 512) == Ok(session.loaded_ours()) {
+                self.loaded = Some(session);
+            }
         }
         Some(session)
     }
