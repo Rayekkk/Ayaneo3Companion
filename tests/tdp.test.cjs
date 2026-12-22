@@ -56,6 +56,8 @@ function mount(options = {}) {
       h.tick(2000); await settle(); h.render(); await settle(); return h.render(); },
     visible(value) { if (value) h.show(); else h.hide(); return h.render(); },
     advance: ms => h.advance(ms), fire: maxMs => h.fire(maxMs), tick: ms => h.tick(ms), emit: (...args) => h.emit(...args),
+    /** The menu closed and opened again, while the watcher goes on. */
+    reopen() { h.remount(); },
     unmount() { h.unmount(); h.exports.stopTdpWatcher(); },
   };
 }
@@ -118,6 +120,17 @@ test('the page hears of a game also when the first answer about it was lost', as
   h.advance(20000); await h.game(111);
   assert.ok(field(h.render(), 'Sustained power · 11 W'));
   h.unmount();
+});
+test('a page opened on a game whose report was lost follows the end of that game', async () => {
+  for (const [first, lost, power] of [[undefined, 111, 15], [111, 222, 11]]) {
+    const h = mount({ game: first }); await ready(h);
+    h.defer('set_active_app'); await h.game(lost); h.reopen(); await ready(h);
+    assert.equal(scopeMenu(h.render()).props.label, `Settings for Game ${lost}`);
+    await h.game(first); h.advance(20000); await ready(h);
+    assert.ok(field(h.render(), `Sustained power · ${power} W`));
+    assert.equal(scopeMenu(h.render())?.props.label, first && `Settings for Game ${first}`);
+    h.unmount();
+  }
 });
 test('capability changes cannot complete an unadopted global read', async () => {
   const retrying = {...caps,helper_retry_available:true};

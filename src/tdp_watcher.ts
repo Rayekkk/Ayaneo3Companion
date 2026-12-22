@@ -36,7 +36,7 @@ const CALL_LIMIT_MS = 20000;
 export class AppWatcher {
   private static listeners: GameListener[] = [];
   private static current: RunningGame | null = null;
-  private static told: RunningGame | null = null; // the game the listeners heard of last
+  private static untold = false; // the listeners have not heard of the last change yet
   private static unwatch: (() => void) | undefined;
   private static started = false;
   private static busySince = 0; // when the call in flight started; 0: none
@@ -59,7 +59,7 @@ export class AppWatcher {
     if (this.started) return;
     this.started = true;
     this.generation += 1;
-    this.current = this.told = asGame(runningApp());
+    this.current = asGame(runningApp());
     this.unwatch = watchRunningApp(this);
   }
 
@@ -70,7 +70,8 @@ export class AppWatcher {
     this.generation += 1;
     this.busySince = 0;
     this.listeners = [];
-    this.current = this.told = null;
+    this.current = null;
+    this.untold = false;
     this.lastPush = 0;
     this.reportFailed = false;
   }
@@ -92,6 +93,7 @@ export class AppWatcher {
     const game = asGame(app);
     const changed = game?.appId !== this.current?.appId;
     this.current = game;
+    if (changed) this.untold = true;
 
     // Tick often so a change is noticed quickly, but only send when there is
     // something to say or the backend's 12 s freshness window is running out.
@@ -115,10 +117,11 @@ export class AppWatcher {
       }
     }
 
-    // Not `changed`: the answer that told of this game may have been lost, or be a late one about an earlier game.
-    if (!this.started || generation !== this.generation || game?.appId !== this.current?.appId
-      || this.told?.appId === this.current?.appId) return;
-    this.told = this.current;
+    // Not `changed`: the answer after the change may have been lost, or this be a late one about an earlier game. And
+    // not only a game the listeners have not heard of: a page opened in between took `currentGame()` by itself.
+    if (!this.started || generation !== this.generation || !this.untold
+      || game?.appId !== this.current?.appId) return;
+    this.untold = false;
     this.listeners.forEach((fn) => fn(this.current));
   }
 }
