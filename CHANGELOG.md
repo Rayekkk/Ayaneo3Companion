@@ -2,16 +2,6 @@
 
 All notable changes to AYANEO 3 Companion, newest first.
 
-## [Unreleased]
-
-### 🐛 Fixed
-
-- **Fan Control:** a fixed speed left behind by a session that was killed is given back to the console before the first
-  temperature is read, so a sensor that fails at that moment no longer keeps the fan at that speed, even stopped.
-- **Fan Control:** the same holds when the plugin starts with Fan Control off and when it is uninstalled.
-- **Display:** updating the plugin with the OLED fix on no longer asks for a Gaming Mode restart when gamescope already
-  uses the same definition.
-
 ## [2.0.0] - 2026-12-20
 
 ### ✨ Added
@@ -71,12 +61,16 @@ All notable changes to AYANEO 3 Companion, newest first.
 **Fan Control**
 - Releasing a fan that an earlier session or tool left in manual mode is now finished even if the release fails
   half-way, so the fan cannot stay at a fixed speed.
+- Such a fan is also given back when a temperature cannot be read at that moment, also with Fan Control off and when
+  the plugin is removed. Before, it could stay at the old speed, even stopped.
 - Fan Control is blocked only by a fan controller that is actually running, not by a program that merely mentions one
   in its arguments, such as a log viewer or `systemctl status`; `python -m hhd` is now recognised too.
 - Turning **Assign curves to TDP presets** off discards unsaved drafts of the preset curves; only the global curve's
   draft is kept.
 
 **Display**
+- Updating the plugin with the OLED fix on no longer asks for a Gaming Mode restart when gamescope already uses the
+  same definition.
 - Restarting Gaming Mode or changing the EDID now requires AYANEO 3 and a known Gaming Mode user; otherwise it is
   refused.
 
