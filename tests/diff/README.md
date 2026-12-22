@@ -73,6 +73,8 @@ Each with the test that fails on its behaviour, or the case that shows it.
 - Answers of TDP changes have no `stdout`; `returncode` is there only when the apply failed, and `cpu_power_errors` only
   where CPU Boost/EPP results are reported (not on a refusal before the write, as `apply_tdp` without the helper); the
   panel reads neither `stdout` nor `returncode`.
+- An unexpected error is "Unexpected error. Details are in the Decky log." without the name of its type (a call with
+  arguments of a wrong kind or number in `bad-calls`, `no-devices`, `reads-and-hints` and the two `resets-*`).
 - What is no number is "Expected a number" (`set_vibration_gain("loud")` in `bad-calls`), not Python's text; the texts
   of damaged JSON (`settings_error`, the fan's `error` and `set_tm_guard` in `damaged-settings`) are those of the Rust
   parser.
@@ -110,8 +112,8 @@ Each with the test that fails on its behaviour, or the case that shows it.
 - `tdp-without-the-helper`: without the verified helper a TDP write is refused before asking PowerStation who owns the
   limits, so the case runs three pairs fewer of `busctl`/`systemctl` questions than 1.5.0; the refusal is the same
   `verified ryzenadj is unavailable`.
-- `while-starting`: Rust has already initialized at the first call (`initializing: false`, full state with version
-  2.0.0), accepts `set_charge_bypass` and writes `settings.json`, its `.last-good`, and EC register 0x1E = 0x55. 1.5.0
+- `while-starting`: Rust has mostly initialized at the first call (`initializing: false`, full state with version
+  2.0.0; about one run in ten still says `true` there, also between two runs of one program), accepts `set_charge_bypass` and writes `settings.json`, its `.last-good`, and EC register 0x1E = 0x55. 1.5.0
   still answered `initializing: true` with only `initializing`, controller defaults, the two module placeholders and
   `settings_error`, refused with `Plugin is still starting; try again shortly` and wrote nothing (the fixed startup
   delay above).
