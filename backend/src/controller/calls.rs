@@ -208,7 +208,7 @@ fn open_latches(session: &mut Session, side: Side) -> Result<(), Error> {
     }
     if !open {
         let text = "Magic Module eject timed out; controller power was left on";
-        return Err(Error::new("TimeoutError", text).into_refusal());
+        return Err(refusal(text));
     }
     // the motors have three seconds at least before they lose their power
     let moved = session.now().saturating_sub(began);

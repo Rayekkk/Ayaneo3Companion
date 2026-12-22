@@ -369,7 +369,7 @@ pub(super) fn spawn(diag: &Diag, task: impl Future<Output = ()> + 'static) {
         if watched.await.is_err() {
             diag.event("runtime", "background_task_failed")
                 .failure()
-                .error(&Error::new("PanicException", ""))
+                .error(&dk::panicked())
                 .repeat()
                 .log();
         }

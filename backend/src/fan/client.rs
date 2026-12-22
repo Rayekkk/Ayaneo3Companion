@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use dk::{Error, Map, Value, json};
 use nix::errno::Errno;
 
-use super::hwmon::{Ec, fault, pause, platform_check, retry};
+use super::hwmon::{Ec, TIMED_OUT, fault, pause, platform_check, retry};
 use super::policy::Curve;
 use super::system::{
     Channel, Console, Host, Sensors, check_owners, fan_unowned, last_session, monotonic, open_fan,
@@ -188,7 +188,7 @@ impl Client {
 
     fn accept(&self, raw: &[u8]) -> Result<(), Error> {
         let packet: Value =
-            serde_json::from_slice(raw).map_err(|e| Error::new("ValueError", e.to_string()))?;
+            serde_json::from_slice(raw).map_err(|e| Error::new(dk::INVALID, e.to_string()))?;
         let mut seen = lock(&self.seen);
         *seen = accepted(text(&seen, "session"), packet)?;
         Ok(())
@@ -279,7 +279,7 @@ impl Client {
             }
         }
         let text = "Fan watchdog readiness timed out.";
-        Err(Error::new("TimeoutError", text))
+        Err(Error::new(TIMED_OUT, text))
     }
 
     fn spawn(&self, io: &mut Io) -> Result<(), Error> {
@@ -448,7 +448,7 @@ impl Watchdog for Client {
         }
         // the end of the connection makes the guardian release the fan
         let text = "Fan configuration readback timed out; control withdrawn.";
-        let error = Error::new("TimeoutError", text);
+        let error = Error::new(TIMED_OUT, text);
         *lock(&self.timeout) = Some(error.clone());
         self.disconnect();
         Err(error)

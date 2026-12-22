@@ -95,7 +95,7 @@ impl Programs {
             let mut fake = fake.lock().unwrap();
             let output = (fake.answer)(&argv, options.input.as_deref().unwrap_or_default())?;
             return match options.check && output.returncode != 0 {
-                true => Err(Error::new("CalledProcessError", "a program failed")),
+                true => Err(Error::new(dk::process::FAILED, "a program failed")),
                 false => Ok(output),
             };
         }

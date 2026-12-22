@@ -246,9 +246,9 @@ impl Inner {
         let name = leaf(&format!("{}.json", self.name));
         let folder = plain_folder(self.path.parent().unwrap_or(Path::new("")));
         if let Err(error) = name.and(folder)
-            && [UNSAFE, "ValueError"].contains(&error.name())
+            && error.name() == UNSAFE
         {
-            return Err(Error::new(UNSAFE, error.message()).into_refusal());
+            return Err(error);
         } // a folder that cannot be made fails the read below, which reports it
         let legacy = self.adopt_legacy_copy();
         if let Err(error) = &legacy
@@ -389,10 +389,10 @@ fn leaf(name: &str) -> Result<(), Error> {
         && !name.contains(['/', '\\', '\0']);
     match plain {
         true => Ok(()),
-        false => Err(Error::new(
-            "ValueError",
-            "settings name must be one safe path component",
-        )),
+        false => {
+            let text = "settings name must be one safe path component";
+            Err(Error::new(UNSAFE, text).into_refusal())
+        }
     }
 }
 

@@ -66,7 +66,7 @@ pub const AGGRESSIVE: Curve = [
 ];
 
 fn invalid(text: impl Into<String>) -> Error {
-    Error::new("ValueError", text)
+    Error::new(dk::INVALID, text)
 }
 
 pub fn valid_pct(pct: i64) -> bool {

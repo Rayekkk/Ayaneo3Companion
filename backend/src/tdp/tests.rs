@@ -135,7 +135,7 @@ impl Machine {
                 }
                 let code = match state.code {
                     None => return missing(),
-                    Some(-1) => return Err(Error::new("TimeoutExpired", "timed out")),
+                    Some(-1) => return Err(Error::new(dk::process::TIMED_OUT, "timed out")),
                     Some(code) => code,
                 };
                 let names = ["--stapm-limit=", "--slow-limit=", "--fast-limit="];

@@ -118,7 +118,7 @@ impl Helper {
         let new = self.folder.join(".ryzenadj-new");
         let installed = self.unpack(archive, &new).and_then(|()| {
             if cancel.is_cancelled() {
-                return Err(Error::new("InterruptedError", CANCELLED));
+                return Err(Error::other(CANCELLED));
             }
             Ok(fs::rename(&new, self.path())?)
         });
@@ -179,7 +179,7 @@ impl Helper {
                 stdout: ran.stdout_text(),
                 stderr: ran.stderr_text().trim().to_owned(),
             })),
-            Err(error) if error.name() == "TimeoutExpired" => {
+            Err(error) if error.name() == dk::process::TIMED_OUT => {
                 op.event("helper_timeout")
                     .warning()
                     .with(Key::Source, "ryzenadj")

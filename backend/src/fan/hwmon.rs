@@ -26,32 +26,48 @@ const AUTOMATIC: i64 = 2;
 /// How far a duty may read back from what was asked, in percent.
 const TOLERANCE: i64 = 2;
 
+// the errnos of Linux, also where the tests run on Windows
+const EPIPE: i32 = 32;
+const ECONNABORTED: i32 = 103;
+const ECONNRESET: i32 = 104;
+const ESHUTDOWN: i32 = 108;
+const ETIMEDOUT: i32 = 110;
+const ECONNREFUSED: i32 = 111;
+
+const PAUSE: &str = "Pause";
+const RETRY: &str = "Retry";
+const FAULT: &str = "Fault";
+/// The fan or its guardian did not answer in time.
+pub const TIMED_OUT: &str = "FanTimeout";
+
 /// Power or process lifecycle: release, keep the saved choice, go on later.
 pub fn pause(text: impl Into<String>) -> Error {
-    Error::new("Pause", text)
+    Error::new(PAUSE, text)
 }
 
 /// A passing software or timing failure: release, try again a few times.
 pub fn retry(text: impl Into<String>) -> Error {
-    Error::new("Retry", text)
+    Error::new(RETRY, text)
 }
 
 /// Anything else: release and stay off.
 pub fn fault(text: impl Into<String>) -> Error {
-    Error::new("RuntimeError", text)
+    Error::new(FAULT, text)
+}
+
+/// Whether the text was written for the user.
+pub fn for_user(error: &Error) -> bool {
+    [PAUSE, RETRY, FAULT, dk::INVALID].contains(&error.name())
 }
 
 /// The class of a session's end: "pause", "retry" or "fault".
 pub fn outcome_of(error: &Error) -> &'static str {
-    match error.name() {
+    match (error.name(), error.errno()) {
+        (PAUSE, _) => "pause",
+        (RETRY | TIMED_OUT, _) => "retry",
         // a dead or stopping plugin breaks the socket
-        "Pause"
-        | "BrokenPipeError"
-        | "ConnectionError"
-        | "ConnectionResetError"
-        | "ConnectionAbortedError"
-        | "ConnectionRefusedError" => "pause",
-        "Retry" | "TimeoutError" => "retry",
+        (_, Some(EPIPE | ESHUTDOWN | ECONNABORTED | ECONNRESET | ECONNREFUSED)) => "pause",
+        (_, Some(ETIMEDOUT)) => "retry",
         _ => "fault",
     }
 }
@@ -84,7 +100,7 @@ impl Hwmon {
             match read_text(&folder.join("name"), 64) {
                 Ok(name) if name == "ayaneo_ec" => found.push(folder),
                 Ok(_) => {}
-                Err(error) if error.name() == "FileNotFoundError" => {} // another device, just unplugged
+                Err(error) if error.errno() == Some(dk::ENOENT) => {} // another device, just unplugged
                 Err(_) => return Err(retry("The fan interfaces could not be listed.")),
             }
         }
@@ -200,7 +216,7 @@ impl Ec {
                 Err(TryLockError::Error(error)) => return Err(error.into()),
                 Err(TryLockError::WouldBlock) if began.elapsed() >= Duration::from_millis(300) => {
                     let text = "Fan transaction ownership timeout.";
-                    return Err(Error::new("TimeoutError", text));
+                    return Err(Error::new(TIMED_OUT, text));
                 }
                 Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(2)),
             }
@@ -250,7 +266,7 @@ impl Ec {
     pub fn set_target(&mut self, pct: i64, stopped: &dyn Fn() -> bool) -> Result<(), Error> {
         if !valid_pct(pct) {
             let text = "Use stop or a supported fan duty.";
-            return Err(Error::new("ValueError", text));
+            return Err(Error::new(dk::INVALID, text));
         }
         let manual = self.read(ENABLE)? == MANUAL;
         if stopped() {

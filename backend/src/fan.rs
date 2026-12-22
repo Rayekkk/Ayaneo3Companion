@@ -33,7 +33,7 @@ use dk::{Error, Map, Value, json};
 use tokio::sync::Mutex;
 use tokio::time::Instant;
 
-use self::hwmon::outcome_of;
+use self::hwmon::{TIMED_OUT, fault, for_user, outcome_of};
 use self::policy::{Curve, PRESETS, Settings, validate_curve};
 use crate::core::{Env, Fut, Module, Monitor, Op, Store, not_implemented};
 use crate::diag::{Key, shown};
@@ -153,12 +153,8 @@ fn measured_readings(sample: &Map<String, Value>, source: &str, now: f64) -> Val
     read().unwrap_or_else(|| json!({"valid": false, "error": "Fan reading is stale or invalid."}))
 }
 
-fn refuse(text: &str) -> Error {
-    Error::new("RuntimeError", text)
-}
-
 fn invalid(text: &str) -> Error {
-    Error::new("ValueError", text)
+    Error::new(dk::INVALID, text)
 }
 
 /// Fan control, as a module.
@@ -290,7 +286,7 @@ impl Control {
 
     async fn persist(&self, op: &Op, settings: Settings) -> Result<(), Error> {
         let store = self.store.borrow().clone();
-        let store = store.ok_or_else(|| refuse("Fan settings are not available."))?;
+        let store = store.ok_or_else(|| fault("Fan settings are not available."))?;
         let value = settings.to_json();
         op.blocking(move |_| {
             store.set("state", value)?;
@@ -317,7 +313,7 @@ impl Control {
 
     fn check_open(&self) -> Result<(), Error> {
         match self.closing.get() {
-            true => Err(refuse("Fan Control is shutting down.")),
+            true => Err(fault("Fan Control is shutting down.")),
             false => Ok(()),
         }
     }
@@ -327,7 +323,7 @@ impl Control {
         self.check_open()?;
         let Some(client) = self.client() else {
             let error = self.now.borrow().error.clone();
-            return Err(refuse(match error.as_str() {
+            return Err(fault(match error.as_str() {
                 "" => "Fan Control is unavailable.",
                 error => error,
             }));
@@ -442,7 +438,7 @@ impl Control {
         }
         let error = shown(&error);
         if let Err(failed) = self.release_orphan(op, "session_end").await {
-            return Err(refuse(&format!(
+            return Err(fault(format!(
                 "{error} Leftover fan override release failed: {}",
                 shown(&failed)
             )));
@@ -494,7 +490,7 @@ impl Control {
         // the guardian saw only a lost connection, whatever made us give it up
         let error = client.timeout().unwrap_or(error);
         let over = ["closed", "disconnected"].map(str::to_owned).map(Some);
-        let ours = error.name() == "TimeoutError" || !over.contains(&text(&state, "kind"));
+        let ours = error.name() == TIMED_OUT || !over.contains(&text(&state, "kind"));
         let reason = text(&state, "error").unwrap_or_else(|| shown(&error));
         let unproven = match self.close_client(op).await {
             Ok(None) => None,
@@ -798,13 +794,13 @@ impl Control {
         self.check_open()?;
         let error = self.now.borrow().error.clone();
         if !self.now.borrow().supported {
-            return Err(refuse(match error.as_str() {
+            return Err(fault(match error.as_str() {
                 "" => "Unsupported fan platform.",
                 error => error,
             }));
         }
         if self.now.borrow().unreadable {
-            return Err(refuse(
+            return Err(fault(
                 "Review and save a valid curve before enabling Fan Control.",
             ));
         }
@@ -820,7 +816,7 @@ impl Control {
         }
         let reason = seen.pointer("/ownership/reason").and_then(Value::as_str);
         let reason = reason.filter(|reason| !reason.is_empty());
-        Err(refuse(
+        Err(fault(
             reason.unwrap_or("Fresh exclusive fan ownership is required."),
         ))
     }
@@ -1038,10 +1034,9 @@ impl Module for Fan {
     fn call(&self, op: Op, rpc: &'static str, args: Vec<Value>) -> Fut<'_, Value> {
         Box::pin(async move {
             let answer = self.0.call(&op, rpc, args).await;
-            answer.map_err(|error| match error.name() {
-                // written for the user
-                "RuntimeError" | "ValueError" | "Pause" | "Retry" => error.into_refusal(),
-                _ => error,
+            answer.map_err(|error| match for_user(&error) {
+                true => error.into_refusal(),
+                false => error,
             })
         })
     }

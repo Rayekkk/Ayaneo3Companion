@@ -177,7 +177,7 @@ impl Core {
         if self.closing.requested() {
             return slot.starting.set(false);
         }
-        let result = no_panic(slot.module.start(self.op(name, Kind::Start))).await;
+        let result = dk::caught_async(slot.module.start(self.op(name, Kind::Start))).await;
         match &result {
             Ok(()) => slot.running.set(true),
             Err(error) if error.name() == STOPPED => {}
@@ -239,7 +239,7 @@ impl Core {
             }
         };
         let done = tokio::task::spawn_local(work).await;
-        let result = done.unwrap_or_else(|_| Err(Error::new("PanicException", "")));
+        let result = done.unwrap_or_else(|_| Err(dk::panicked()));
         log.finished(&result);
         Ok(match result? {
             Value::Null => ok(Some(self.state())),
@@ -260,12 +260,12 @@ impl Core {
         let op = self.op(name, Kind::Work).with_diag(diag);
         if runs == Runs::Beside {
             self.admit_open()?;
-            return no_panic(slot.module.call(op, rpc, args)).await;
+            return dk::caught_async(slot.module.call(op, rpc, args)).await;
         }
         self.admit(name)?;
         let _one = slot.queue.lock().await;
         self.admit(name)?; // it may have waited long
-        no_panic(slot.module.call(op, rpc, args)).await
+        dk::caught_async(slot.module.call(op, rpc, args)).await
     }
 
     async fn own_call(self: &Rc<Self>, rpc: &'static str, args: &[Value]) -> Result<Value, Error> {
@@ -304,7 +304,7 @@ impl Core {
             let (me, name) = (self.clone(), slot.name);
             aside(async move {
                 let op = me.op(name, Kind::Work);
-                if let Err(error) = no_panic(me.slot(name).module.look(op)).await
+                if let Err(error) = dk::caught_async(me.slot(name).module.look(op)).await
                     && error.name() != STOPPED
                 {
                     let event = me.env.diag.event(name.as_str(), "look_failed");
@@ -356,7 +356,7 @@ impl Core {
         {
             let _one = slot.queue.lock().await;
             self.admit_open()?;
-            no_panic(slot.module.reset_settings(self.op(name, Kind::Work))).await?;
+            dk::caught_async(slot.module.reset_settings(self.op(name, Kind::Work))).await?;
             slot.failure.take();
             slot.starting.set(true);
         }
@@ -422,7 +422,7 @@ impl Core {
             spawn(&self.env.diag, async move {
                 let slot = me.slot(name);
                 let _one = slot.queue.lock().await;
-                let result = no_panic(slot.module.unload(me.op(name, Kind::Cleanup))).await;
+                let result = dk::caught_async(slot.module.unload(me.op(name, Kind::Cleanup))).await;
                 me.env.shared.drain(name).await;
                 slot.running.set(false);
                 me.finish_stage(name, "_unload", result);
@@ -464,7 +464,7 @@ impl Core {
                     slot.unloaded.wait().await; // never beside an unload that takes long
                     let _one = slot.queue.lock().await;
                     let op = me.op(name, Kind::Cleanup);
-                    let result = no_panic(slot.module.uninstall(op)).await;
+                    let result = dk::caught_async(slot.module.uninstall(op)).await;
                     me.env.shared.drain(name).await;
                     me.finish_stage(name, "_uninstall", result);
                 });
@@ -537,17 +537,6 @@ fn aside(task: impl Future<Output = ()> + 'static) -> Stop {
         task.await;
     });
     done
-}
-
-/// A panic of a module's method is its error, so the core goes on.
-async fn no_panic<T>(work: impl Future<Output = Result<T, Error>>) -> Result<T, Error> {
-    let mut work = std::pin::pin!(work);
-    std::future::poll_fn(move |cx| {
-        let poll = std::panic::AssertUnwindSafe(|| work.as_mut().poll(cx));
-        std::panic::catch_unwind(poll)
-            .unwrap_or_else(|_| std::task::Poll::Ready(Err(Error::new("PanicException", ""))))
-    })
-    .await
 }
 
 /// What is logged about one call: a change when it starts and ends, a read only when it begins to fail or works again.

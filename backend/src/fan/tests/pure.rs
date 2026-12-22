@@ -51,7 +51,7 @@ fn the_rules_of_a_curve_are_those_of_1_5_0() {
         let mut curve = json!(BALANCED);
         curve[at] = point;
         let error = validate_curve(&curve).unwrap_err();
-        assert_eq!((error.name(), error.message()), ("ValueError", text));
+        assert_eq!((error.name(), error.message()), (dk::INVALID, text));
     }
     for (pct, valid) in [(39, false), (40, true)] {
         let mut curve = BALANCED.map(|[t, _]| [t, 0]);
@@ -365,18 +365,24 @@ fn only_fresh_measurements_are_readings() {
 
 #[test]
 fn how_a_session_ended_decides_what_comes_next() {
-    for (name, outcome) in [
-        ("Pause", "pause"),
-        ("BrokenPipeError", "pause"),
-        ("ConnectionResetError", "pause"),
-        ("Retry", "retry"),
-        ("TimeoutError", "retry"),
-        ("RuntimeError", "fault"),
-        ("ValueError", "fault"),
-        ("OSError", "fault"),
-        ("PermissionError", "fault"),
+    let system = |errno| Error::os(Some(errno), "");
+    for (error, outcome) in [
+        (pause(""), "pause"),
+        (system(32), "pause"),
+        (system(103), "pause"),
+        (system(104), "pause"),
+        (system(108), "pause"),
+        (system(111), "pause"),
+        (retry(""), "retry"),
+        (Error::new(TIMED_OUT, ""), "retry"),
+        (system(110), "retry"),
+        (fault(""), "fault"),
+        (Error::new(dk::INVALID, ""), "fault"),
+        (system(5), "fault"),
+        (system(13), "fault"),
+        (Error::os(None, ""), "fault"),
     ] {
-        assert_eq!(outcome_of(&Error::new(name, "")), outcome, "{name}");
+        assert_eq!(outcome_of(&error), outcome, "{error:?}");
     }
 }
 
@@ -491,10 +497,10 @@ fn nothing_is_written_without_need_or_right() {
     let (_scratch, device, mut fan) = device();
     for pct in [-1, 1, 9, 101] {
         let text = "Use stop or a supported fan duty.";
-        fails(fan.set_target(pct, &|| false), "ValueError", text);
+        fails(fan.set_target(pct, &|| false), dk::INVALID, text);
     }
     let text = "Fan lease already withdrawn.";
-    fails(fan.set_target(50, &|| true), "RuntimeError", text);
+    fails(fan.set_target(50, &|| true), "Fault", text);
     assert!(device.writes().is_empty());
 }
 
@@ -505,11 +511,11 @@ fn a_write_that_did_not_arrive_is_an_error() {
         device.set("pwm1_enable", "2");
         device.0.lock().unwrap().deaf = deaf;
         let text = "Fan target readback failed.";
-        fails(fan.set_target(50, &|| false), "RuntimeError", text);
+        fails(fan.set_target(50, &|| false), "Fault", text);
     }
     device.0.lock().unwrap().modes = vec![1, 1];
     let text = "Firmware automatic release not confirmed.";
-    fails(fan.release(), "RuntimeError", text);
+    fails(fan.release(), "Fault", text);
 }
 
 #[test]
@@ -522,7 +528,7 @@ fn a_reading_has_to_make_sense() {
     ] {
         let good = device.0.lock().unwrap().values[name].clone();
         device.set(name, value);
-        fails(fan.status(), "RuntimeError", "Implausible fan telemetry.");
+        fails(fan.status(), "Fault", "Implausible fan telemetry.");
         device.set(name, "x");
         fails(fan.status(), "Retry", &format!("Fan {name} read failed."));
         device.set(name, &good);
@@ -530,7 +536,7 @@ fn a_reading_has_to_make_sense() {
     fan.plausible().unwrap();
     device.0.lock().unwrap().modes = vec![1, 2];
     let text = "Fan mode readings are unstable; Fan Control stays on automatic.";
-    fails(fan.plausible(), "RuntimeError", text);
+    fails(fan.plausible(), "Fault", text);
     // even then the fan can be given back
     device.set("pwm1_enable", "x");
     fan.release().unwrap();
@@ -544,7 +550,7 @@ fn one_at_a_time_and_not_for_ever() {
     other.lock().unwrap();
     let text = "Fan transaction ownership timeout.";
     let began = std::time::Instant::now();
-    fails(fan.transaction(Ec::status), "TimeoutError", text);
+    fails(fan.transaction(Ec::status), TIMED_OUT, text);
     assert!(began.elapsed() >= std::time::Duration::from_millis(300));
     other.unlock().unwrap();
     // an error inside frees it too
@@ -611,6 +617,6 @@ fn only_the_ayaneo_3_passes() {
     for (vendor, product) in [("AYANEO", "AYANEO 2S"), ("LENOVO", "AYANEO 3")] {
         let text = "Fan Control supports only the AYANEO 3.";
         let refused = platform_check(&Scratch::of(vendor, product).root());
-        fails(refused, "RuntimeError", text);
+        fails(refused, "Fault", text);
     }
 }

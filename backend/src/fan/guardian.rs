@@ -435,7 +435,7 @@ impl Session<'_> {
                     return Ok(());
                 };
                 let command: Value = serde_json::from_slice(&raw)
-                    .map_err(|e| Error::new("ValueError", e.to_string()))?;
+                    .map_err(|e| Error::new(dk::INVALID, e.to_string()))?;
                 if command["op"] != "configure" {
                     return Err(fault("Unknown fan command."));
                 }

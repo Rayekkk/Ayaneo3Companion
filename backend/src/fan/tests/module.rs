@@ -15,7 +15,7 @@ use crate::core::programs::ended;
 use crate::core::testing::{Scratch, env, op, run};
 use crate::core::work::{Kind, Stop};
 use crate::core::{Env, Module, Name, Op, Programs};
-use crate::fan::hwmon::{fault, pause, retry};
+use crate::fan::hwmon::{TIMED_OUT, fault, pause, retry};
 use crate::fan::policy::{BALANCED, Curve, SILENT, Settings};
 use crate::fan::{Fan, Hardware, Watchdog};
 
@@ -667,7 +667,7 @@ fn our_own_timeout_is_a_retry() {
         let text = "Timed out waiting for fan EC readback.";
         {
             let mut world = test.fake.world();
-            world.timeout = Some(Error::new("TimeoutError", text));
+            world.timeout = Some(Error::new(TIMED_OUT, text));
             // all the guardian saw was a lost connection
             world.ending = Some(json!({"kind": "closed", "outcome": "pause", "error": ""}));
         }
@@ -844,7 +844,7 @@ fn the_guard_of_1_2_x_is_stopped_before_anything_starts() {
 
         // a system that cannot say so holds nothing up
         let mut test = Test::saved_as(json!({"enabled": true}));
-        test.env.programs = Programs::fake(|_| Err(Error::new("TimeoutExpired", "slow")));
+        test.env.programs = Programs::fake(|_| Err(Error::new(dk::process::TIMED_OUT, "slow")));
         test.start().await;
         assert!(test.env.diag.find("legacy_guard_stop_failed").is_some());
         test.wait(1.5).await;
@@ -990,7 +990,7 @@ fn off_is_proven_by_whatever_it_takes() {
     run(async {
         // a guardian that answers no more
         let test = Test::running().await;
-        test.fake.world().configures = [Err(Error::new("TimeoutError", "too slow"))].into();
+        test.fake.world().configures = [Err(Error::new(TIMED_OUT, "too slow"))].into();
         let state = test.disable().await.unwrap();
         assert_eq!(state["settings"]["enabled"], false);
         assert_eq!(state["error"], "too slow");
@@ -1201,8 +1201,8 @@ fn only_texts_for_the_user_are_shown() {
             (fault("a"), true),
             (pause("b"), true),
             (retry("c"), true),
-            (Error::new("ValueError", "d"), true),
-            (Error::new("TimeoutError", "e"), false),
+            (Error::new(dk::INVALID, "d"), true),
+            (Error::new(TIMED_OUT, "e"), false),
             (Error::os(Some(5), "/sys/x"), false),
         ] {
             let test = Test::new();

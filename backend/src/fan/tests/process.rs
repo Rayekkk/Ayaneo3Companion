@@ -21,7 +21,7 @@ use crate::core::testing::{alone, env, op, run};
 use crate::core::work::Kind;
 use crate::core::{Env, Module, Name, Root};
 use crate::fan::client::{Client, Local};
-use crate::fan::hwmon::{Attributes, fault};
+use crate::fan::hwmon::{Attributes, TIMED_OUT, fault};
 use crate::fan::policy::{BALANCED, HARD_MAX_C, Settings};
 use crate::fan::system::{Channel, Host, Times, fan_unowned, monotonic, sleep};
 use crate::fan::{Fan, Hardware, Watchdog};
@@ -190,8 +190,8 @@ fn the_next_session_frees_what_two_killed_processes_left() {
 fn a_failed_first_reading_never_leaves_an_old_duty() {
     for (failure, class) in [
         ("no sensor", "Retry"),
-        ("too hot", "RuntimeError"),
-        ("no tach", "RuntimeError"),
+        ("too hot", "Fault"),
+        ("no tach", "Fault"),
     ] {
         let bench = Bench::new();
         killed(&bench, ["guardian_pid", "backup_pid"]);
@@ -885,7 +885,7 @@ fn a_guardian_that_does_not_answer_in_time_is_a_retry() {
     let client = bench.running();
     bench.mark("hang", "2.5"); // longer than the plugin waits, shorter than the backup does
     let error = client.configure(true, &flat(60, 100)).unwrap_err();
-    assert_eq!(error.name(), "TimeoutError");
+    assert_eq!(error.name(), TIMED_OUT);
     assert_eq!(client.timeout(), Some(error));
     client.close().unwrap();
     assert_eq!(client.snapshot()["automatic"], true);
@@ -940,7 +940,7 @@ fn the_fan_of_another_program_is_left_alone() {
     let text = "Another app is controlling the fan.";
     let client = bench.client();
     let error = client.start().unwrap_err();
-    assert_eq!((error.name(), error.message()), ("RuntimeError", text));
+    assert_eq!((error.name(), error.message()), ("Fault", text));
     assert!(client.gone());
     let session = client.snapshot()["session"].as_str().unwrap().to_owned();
     assert!(!bench.run(&session).exists());
@@ -962,7 +962,7 @@ fn another_console_is_refused_by_the_processes_themselves() {
     bench.scratch.write(product, "AYANEO 2S\n");
     let text = "Fan Control supports only the AYANEO 3.";
     let error = bench.client().start().unwrap_err();
-    assert_eq!((error.name(), error.message()), ("RuntimeError", text));
+    assert_eq!((error.name(), error.message()), ("Fault", text));
     assert_eq!(Local(bench.host()).read_automatic()["error"], text);
     assert_eq!(bench.duty(), Some(50));
     assert!(!bench.run("").exists(), "not even a folder");
@@ -1157,7 +1157,7 @@ fn a_guardian_that_says_nothing_is_given_up() {
     let given_up = monotonic() - began;
     bench.mark("go", "");
     let (started, _) = start.join().unwrap();
-    assert_eq!(started.unwrap_err().name(), "TimeoutError");
+    assert_eq!(started.unwrap_err().name(), TIMED_OUT);
     assert!(given_up >= 3.0, "{given_up}");
 }
 
@@ -1211,12 +1211,12 @@ fn a_full_socket_is_no_lost_connection() {
     let channel = client.channel().unwrap();
     while channel.send(&json!("x".repeat(4000))).is_ok() {}
     let error = client.configure(true, &CURVE).unwrap_err();
-    assert_eq!(error.name(), "BlockingIOError");
+    assert_eq!(error.errno(), Some(11));
     assert!(client.connected());
     channel.finish().unwrap(); // nothing can be sent any more
     let error = client.configure(true, &CURVE).unwrap_err();
     let lost = "Fan watchdog connection lost; recovery is being checked.";
-    assert_eq!((error.name(), error.message()), ("RuntimeError", lost));
+    assert_eq!((error.name(), error.message()), ("Fault", lost));
     assert!(!client.connected());
     bench.mark("go", "");
     assert!(client.close().is_err());

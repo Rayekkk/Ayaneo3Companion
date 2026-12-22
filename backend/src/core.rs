@@ -213,5 +213,5 @@ pub fn not_implemented(what: &str) -> Error {
 /// The one argument of a switch, refused as in 1.5.0.
 pub fn boolean(args: &[Value]) -> Result<bool, Error> {
     let value = args.first().and_then(Value::as_bool);
-    value.ok_or_else(|| Error::new("ValueError", "Expected a boolean value").into_refusal())
+    value.ok_or_else(|| Error::refusal("Expected a boolean value"))
 }

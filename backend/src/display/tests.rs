@@ -420,7 +420,8 @@ fn a_failing_helper_is_told_without_paths_and_changes_nothing() {
         }
         console.set(true, false).await.unwrap();
         std::mem::swap(&mut console.env, &mut failing);
-        console.env.programs = Programs::fake(|_| Err(Error::new("TimeoutExpired", "/home/x")));
+        console.env.programs =
+            Programs::fake(|_| Err(Error::new(dk::process::TIMED_OUT, "/home/x")));
         let text = console.refused(false, false).await;
         assert_eq!(
             text,
@@ -632,7 +633,7 @@ fn gaming_mode_restarts_as_the_user_and_failures_stay_in_the_log() {
             let mut output = ended(1, "").unwrap();
             output.stderr = b"Failed: /home/deck/secret\n".to_vec();
             match argv.last().unwrap().as_str() {
-                "gamescope" => Err(Error::new("TimeoutExpired", "/usr/bin/runuser")),
+                "gamescope" => Err(Error::new(dk::process::TIMED_OUT, "/usr/bin/runuser")),
                 _ => Ok(output),
             }
         });
