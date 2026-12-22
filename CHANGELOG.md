@@ -73,6 +73,7 @@ All notable changes to AYANEO 3 Companion, newest first.
   the plugin is removed. Before, it could stay at the old speed, even stopped.
 - The same goes for turning Fan Control off right after a crash and for a change that fails because of one; a release
   that does not work at once is tried again for almost a minute.
+- A fan process that ends while Fan Control is starting is started again; it could turn Fan Control off for good.
 - Fan Control is blocked only by a fan controller that is actually running, not by a program that merely mentions one
   in its arguments, such as a log viewer or `systemctl status`; `python -m hhd` is now recognised too.
 - An unsaved curve can always be saved unless that same curve was changed elsewhere; an error of the fan or a change of

@@ -21,7 +21,7 @@ use crate::core::testing::{alone, env, op, run};
 use crate::core::work::Kind;
 use crate::core::{Env, Module, Name, Root};
 use crate::fan::client::{Client, Local};
-use crate::fan::hwmon::{Attributes, TIMED_OUT, fault};
+use crate::fan::hwmon::{Attributes, TIMED_OUT, fault, retry};
 use crate::fan::policy::{BALANCED, HARD_MAX_C, Settings};
 use crate::fan::system::{Channel, Host, Times, fan_unowned, monotonic, sleep};
 use crate::fan::{Fan, Hardware, Watchdog};
@@ -261,6 +261,8 @@ fn a_curve_goes_on_once_the_system_bus_is_back() {
         while env.diag.find("session_ended").is_none() {
             wait().await;
         }
+        // its backup ends in real time, the waits between the starts do not
+        assert!(until(10.0, || fan_unowned(&bench.root())));
         bench.unmark("no-bus");
         for _ in 0..50 {
             wait().await;
@@ -1226,6 +1228,16 @@ fn the_last_words_of_a_dead_guardian_are_heard() {
     assert_eq!(state["kind"], "closed");
     assert_eq!(state["outcome"], "retry");
     assert_eq!(client.close(), Ok(()));
+}
+
+/// Killed by its backup, which failed first: the connection is gone a moment before the process.
+#[test]
+fn a_connection_lost_before_the_guardian_is_ready_is_a_retry() {
+    let bench = Bench::new();
+    let script = "exec 0<&-; sleep 0.5".to_owned();
+    let client = Client::new(Arc::new(Scripted(bench.host(), script)));
+    let error = client.start().unwrap_err();
+    assert_eq!(error, retry("Fan watchdog exited before it was ready."));
 }
 
 #[test]
