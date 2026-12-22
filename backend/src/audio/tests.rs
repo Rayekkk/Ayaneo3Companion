@@ -588,6 +588,32 @@ fn an_uninstall_takes_only_the_audio_path_away_and_sound_goes_on() {
     });
 }
 
+/// What the calibration noted counts also when the amplifiers do not say it, and one that cannot be protected keeps
+/// nothing else from being given back.
+#[test]
+fn an_uninstall_protects_the_speakers_a_calibration_left() {
+    run(async {
+        for (rule, times, protected) in [
+            ("cget iface=CARD,name=L0 DSP1 Firmware Type", 9, true),
+            ("name=L0 DSP1 Firmware Type 0", 1, false),
+        ] {
+            let console = Console::new();
+            console.call("set_audio_fix", &[json!(true)]).await.unwrap();
+            console.sim.lock().unwrap().dsps = [(true, 1), (true, 0)];
+            console.audio.speakers.unprotected.set(true);
+            console.rule(rule, times, Does::Fails);
+            let (op, _) = console.op(Kind::Cleanup);
+            console.audio.uninstall(op).await.unwrap();
+            let kind = u8::from(!protected);
+            assert_eq!(console.dsps(), [(true, kind), (true, 0)], "{rule}");
+            let left = console.env.diag.find("calibration_firmware_left");
+            assert_eq!(left.is_none(), protected, "{rule}");
+            assert_eq!(console.kernel(), "\n");
+            assert!(!console.at().path(tuning::FOLDER).exists());
+        }
+    });
+}
+
 /// A calibration left its firmware loaded, and a new process did not know, so with sound playing the speakers stayed
 /// without protection.
 #[test]
@@ -598,13 +624,14 @@ fn a_restart_protects_speakers_left_on_calibration_firmware() {
             console.call("set_audio_fix", &[json!(true)]).await.unwrap();
             // what a failed protect leaves: both amplifiers run the calibration firmware
             console.sim.lock().unwrap().dsps = [(true, 1); 2];
-            console.changes();
             if uninstall {
+                console.play(playing);
                 let (op, _) = console.op(Kind::Cleanup);
                 console.audio.uninstall(op).await.unwrap();
+                assert_eq!(console.dsps(), [(true, 0); 2], "{playing}");
                 assert_eq!(console.kernel(), "\n");
                 assert!(!console.at().path(tuning::FOLDER).exists());
-                assert!(console.changes().is_empty());
+                console.sim.lock().unwrap().dsps = [(true, 1); 2]; // also when that had not worked
             }
             // a new process has none of the old one's memory, but the same settings and hardware
             console.audio = Audio::new(&console.env);
