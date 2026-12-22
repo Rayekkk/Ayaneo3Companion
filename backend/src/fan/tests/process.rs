@@ -249,6 +249,40 @@ fn a_curve_goes_on_once_the_missing_sensor_is_back() {
     });
 }
 
+/// With Fan Control off and at an uninstall nothing else would ever free the fan.
+#[test]
+fn an_old_duty_is_released_without_a_temperature() {
+    run(async {
+        for uninstall in [false, true] {
+            let bench = Bench::new();
+            let env = env(&bench.scratch);
+            let fan = begun(&bench, &env, false).await;
+            killed(&bench, ["guardian_pid", "backup_pid"]);
+            bench.heat(106, 44);
+            let seen = Local(bench.host()).read_automatic();
+            assert_eq!(seen["valid"], false);
+            let reason = "Invalid APU temperature reading.";
+            assert_eq!(seen["ownership"]["reason"], reason);
+            assert_eq!(seen["ownership"]["blocked"], true); // no curve runs without a temperature
+            assert_eq!(seen["ownership"]["state"], "external_override");
+            let fan = match uninstall {
+                true => {
+                    let end = op(&env, Name::Fan, Kind::Cleanup).0;
+                    fan.uninstall(end).await.unwrap();
+                    fan
+                }
+                false => begun(&bench, &env, false).await,
+            };
+            assert_eq!(bench.duty(), None);
+            assert!(env.diag.find("orphan_release_failed").is_none());
+            let state = op(&env, Name::Fan, Kind::Work).0;
+            let state = fan.call(state, "fan_get_state", vec![]).await.unwrap();
+            assert_eq!(state["error"], "");
+            bench.released(0.5);
+        }
+    });
+}
+
 /// Killed one after the other, the second has time to release.
 #[test]
 fn the_one_that_lives_longer_releases() {

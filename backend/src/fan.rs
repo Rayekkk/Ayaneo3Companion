@@ -459,7 +459,15 @@ impl Control {
         let released = op
             .blocking(move |op| {
                 op.require(FAN_CONTROL)?;
-                client.start().and_then(|()| client.close())
+                let started = client.start();
+                let state = client.snapshot();
+                // its start releases first: what failed after that takes nothing away from the proof
+                let freed = state.get("kind") == Some(&json!("closed"))
+                    && state.get("automatic") == Some(&json!(true));
+                match started {
+                    Err(error) if !freed => Err(error),
+                    _ => client.close(),
+                }
             })
             .await;
         if let Err(error) = &released {

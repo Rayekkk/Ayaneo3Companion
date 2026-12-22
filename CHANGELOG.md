@@ -8,6 +8,7 @@ All notable changes to AYANEO 3 Companion, newest first.
 
 - **Fan Control:** a fixed speed left behind by a session that was killed is given back to the console before the first
   temperature is read, so a sensor that fails at that moment no longer keeps the fan at that speed, even stopped.
+- **Fan Control:** the same holds when the plugin starts with Fan Control off and when it is uninstalled.
 
 ## [2.0.0] - 2026-12-20
 

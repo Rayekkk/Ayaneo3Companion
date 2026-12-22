@@ -60,22 +60,34 @@ fn read_automatic(host: &dyn Host) -> Result<Value, Error> {
     platform_check(&root)?;
     let _owner = own_fan(&root)?;
     check_owners(&root)?;
-    let temperatures = Sensors::open(&root)?.read()?;
+    // first: who has the fan is known also when no temperature is
     let status = open_fan(host)?.transaction(Ec::status)?;
-    if monotonic() - started > 0.75 {
-        return Err(fault("Passive fan reading exceeded its time budget."));
-    }
-    let mut sample = status.to_map();
-    sample.insert("temperatures".into(), temperatures.to_json());
-    sample.insert("sampled_at".into(), started.into());
-    let mut result = measured_readings(&sample, "passive", monotonic());
+    let temperatures = Sensors::open(&root).and_then(|mut sensors| sensors.read());
+    let temperatures = temperatures.and_then(|read| match monotonic() - started > 0.75 {
+        true => Err(fault("Passive fan reading exceeded its time budget.")),
+        false => Ok(read),
+    });
+    let (mut result, reason) = match temperatures {
+        Ok(temperatures) => {
+            let mut sample = status.to_map();
+            sample.insert("temperatures".into(), temperatures.to_json());
+            sample.insert("sampled_at".into(), started.into());
+            let result = measured_readings(&sample, "passive", monotonic());
+            (result, String::new())
+        }
+        Err(error) => {
+            let reason = shown(&error);
+            (json!({"valid": false, "error": reason}), reason)
+        }
+    };
     // nobody owns the fan, so a manual duty is what a killed session or tool left; the start of a session releases it
     let state = match status.drive.is(None) {
         true => "firmware_auto",
         false => "external_override",
     };
-    result["ownership"] = json!({"blocked": false, "state": state, "override": status.drive.to_json(),
-        "checked_at": monotonic(), "reason": ""});
+    // no curve can run without the temperatures
+    result["ownership"] = json!({"blocked": !reason.is_empty(), "state": state, "override": status.drive.to_json(),
+        "checked_at": monotonic(), "reason": reason});
     Ok(result)
 }
 
