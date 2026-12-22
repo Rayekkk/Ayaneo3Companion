@@ -1473,6 +1473,37 @@ fn a_late_proof_ends_what_is_owed() {
     });
 }
 
+/// Nor does the dead session, which can prove nothing itself, make it owed again at the unload.
+#[test]
+fn a_dead_session_owes_nothing_after_a_proof() {
+    run(async {
+        for look in [true, false] {
+            let test = Test::running().await;
+            test.kill();
+            test.fake.world().gone = true;
+            test.fake.world().starts = [Err(fault("busy"))].into();
+            while test.env.diag.find("control_fault").is_none() {
+                test.wait(0.1).await;
+            }
+            if !look {
+                test.fake.world().seen = seen("external_override", false, "");
+                test.fake.world().last = json!({"automatic": true, "monotonic": 101.0});
+            }
+            test.did();
+            test.wait(120.0).await;
+            assert_eq!(test.did(), ["look"]);
+            // all of that was long before
+            test.fake.world().last = json!({"automatic": true, "monotonic": 50.0});
+            test.fake.world().seen = seen("external_override", false, "");
+            test.fake.world().closes = [Err(fault(LOST))].into();
+            let _ = test.close().await;
+            test.did();
+            test.fan.uninstall(test.op(Kind::Cleanup)).await.unwrap();
+            assert_eq!(test.did(), ["look"], "{look}");
+        }
+    });
+}
+
 /// The panel reads the settings while the start does: an older read never replaces what the start decided.
 #[test]
 fn a_look_during_the_start_changes_nothing() {

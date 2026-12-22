@@ -328,6 +328,36 @@ fn an_old_duty_is_released_without_a_temperature() {
     });
 }
 
+/// The firmware had the fan since: a duty that is set later is another tool's.
+#[test]
+fn a_look_ends_what_two_killed_processes_left() {
+    run(async {
+        for start in [false, true] {
+            let bench = Bench::new();
+            let env = env(&bench.scratch);
+            let mut fan = begun(&bench, &env, false).await;
+            killed(&bench, ["guardian_pid", "backup_pid"]);
+            let before = Local(bench.host()).last_session();
+            bench.poke("pwm1_enable", 2);
+            match start {
+                true => fan = begun(&bench, &env, false).await,
+                false => {
+                    let look = op(&env, Name::Fan, Kind::Work).0;
+                    fan.call(look, "fan_get_state", vec![]).await.unwrap();
+                }
+            }
+            bench.poke_duty(128);
+            let end = op(&env, Name::Fan, Kind::Cleanup).0;
+            fan.uninstall(end).await.unwrap();
+            assert_eq!(bench.duty(), Some(50));
+            // the rest of it stays: a fault of this boot counts at the next start
+            let last = Local(bench.host()).last_session();
+            assert_eq!(last["session"], before["session"]);
+            assert!(env.diag.find("foreign_override_left").is_some());
+        }
+    });
+}
+
 /// Its start gives up after nine refused releases; then the choice is off, and the old duty goes all the same.
 #[test]
 fn a_start_that_cannot_release_at_first_leaves_no_old_duty() {

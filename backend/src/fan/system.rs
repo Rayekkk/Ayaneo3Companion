@@ -566,6 +566,23 @@ impl Files {
     }
 }
 
+/// The firmware has the fan, seen with the owner's lock held: what a killed session left is gone, so a duty that is set
+/// later is not its own. Without room in `/run` its receipt stays as it was.
+pub fn note_automatic(root: &Root) {
+    let mut last = last_session(root);
+    if last.is_empty() || last.get("automatic") == Some(&json!(true)) {
+        return;
+    }
+    for (key, value) in [
+        ("active", json!(false)),
+        ("automatic", json!(true)),
+        ("monotonic", json!(monotonic())),
+    ] {
+        last.insert(key.into(), value);
+    }
+    let _ = replace(&root.path(RUNTIME).join("last.json"), &Value::Object(last));
+}
+
 /// `last.json` of this boot (`/run` does not survive one); empty when there is none.
 pub fn last_session(root: &Root) -> Map<String, Value> {
     let data = std::fs::read(root.path(RUNTIME).join("last.json")).unwrap_or_default();

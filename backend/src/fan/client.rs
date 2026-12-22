@@ -14,8 +14,8 @@ use nix::errno::Errno;
 use super::hwmon::{Ec, TIMED_OUT, fault, outcome_of, pause, platform_check, retry};
 use super::policy::Curve;
 use super::system::{
-    Channel, Console, Host, Sensors, check_owners, fan_unowned, last_session, monotonic, open_fan,
-    own_fan, sleep,
+    Channel, Console, Host, Sensors, check_owners, fan_unowned, last_session, monotonic,
+    note_automatic, open_fan, own_fan, sleep,
 };
 use super::{Hardware, Watchdog, measured_readings};
 use crate::diag::shown;
@@ -69,6 +69,9 @@ fn read_automatic(host: &dyn Host) -> Result<Value, Error> {
     }
     // first: who has the fan is known also when no temperature is
     let status = open_fan(host)?.transaction(Ec::status)?;
+    if status.drive.is(None) {
+        note_automatic(&root);
+    }
     let temperatures = Sensors::open(&root).and_then(|mut sensors| sensors.read());
     let temperatures = temperatures.and_then(|read| match monotonic() - started > 0.75 {
         true => Err(fault("Passive fan reading exceeded its time budget.")),

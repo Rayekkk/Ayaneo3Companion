@@ -482,6 +482,12 @@ impl Control {
         self.owed.set(self.owed.get().or(Some(since)));
     }
 
+    /// The firmware has the fan: nothing is owed, and a dead session is not asked for its proof again.
+    fn proven(&self) {
+        self.owed.set(None);
+        self.client.borrow_mut().take_if(|client| client.gone());
+    }
+
     /// A session that only releases: its start takes the override back, its end proves it.
     async fn release_orphan(&self, op: &Op, stage: &str) -> Result<(), Error> {
         let (since, client) = (self.hardware.now(), self.hardware.watchdog());
@@ -749,14 +755,14 @@ impl Control {
         let released = last.get("automatic") == Some(&json!(true));
         let at = last.get("monotonic").and_then(Value::as_f64);
         if released && at >= self.owed.get() {
-            self.owed.set(None); // proven after all, so what is set now is somebody else's
+            self.proven(); // so what is set now is somebody else's
         } else if !released && !last.is_empty() {
             self.owe(self.hardware.now());
         }
         let ours = self.owed.get().is_some();
         let seen = self.read_automatic(op).await?;
         match seen.pointer("/ownership/state").and_then(Value::as_str) {
-            Some("firmware_auto") => self.owed.set(None),
+            Some("firmware_auto") => self.proven(),
             Some("foreign_owner") => {} // nothing is written beside another program
             _ if ours => return self.release_orphan(op, stage).await,
             Some("external_override") => op
