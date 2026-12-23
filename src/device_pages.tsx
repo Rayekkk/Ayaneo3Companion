@@ -2,11 +2,11 @@
 // Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 // Copyright (c) 2026 Rayek
 
-import { PanelSection, PanelSectionRow, SliderField, Spinner, ToggleField } from "@decky/ui";
+import { PanelSection, PanelSectionRow, SliderField, Spinner } from "@decky/ui";
 import { FC } from "react";
 import type { BatteryStatus, State, Vibration } from "./model";
 import { StackedAction } from "./sections";
-import { infoRow } from "@rayek/deckykit/frontend/ui";
+import { infoRow, Switch } from "@rayek/deckykit/frontend/ui";
 
 const titleCase = (value: string) => value ? value[0].toUpperCase() + value.slice(1) : value;
 const formatDuration = (seconds: number): string => {
@@ -43,7 +43,7 @@ export const BatteryPage: FC<{
   battery: BatteryStatus | null;
   error: string;
   busy: boolean;
-  onBypass(enabled: boolean): void;
+  onBypass(enabled: boolean): Promise<unknown>;
 }> = ({ state, battery, error, busy, onBypass }) => <>
   <PanelSection title="Battery status">
     {!battery
@@ -60,7 +60,7 @@ export const BatteryPage: FC<{
     {battery && error && infoRow("Battery refresh failed", `${error} Showing the last confirmed battery values. Retrying automatically.`)}
   </PanelSection>
   <PanelSection title="Charge control">
-    <PanelSectionRow><ToggleField label="Bypass charging" description={state.charge_bypass_supported ? "Power the console from the charger without charging the battery." : "AYANEO charge control is not exposed by the current system."} checked={state.charge_bypass} disabled={busy || !state.charge_bypass_supported} onChange={onBypass} /></PanelSectionRow>
+    <PanelSectionRow><Switch label="Bypass charging" description={state.charge_bypass_supported ? "Power the console from the charger without charging the battery." : "AYANEO charge control is not exposed by the current system."} checked={state.charge_bypass} disabled={busy || !state.charge_bypass_supported} onChange={onBypass} /></PanelSectionRow>
     {state.charge_bypass_supported && (state.charge_bypass
       ? infoRow("Bypass active", "While plugged in, the charger powers the console and the battery does not charge.")
       : infoRow("Automatic charging", "The battery charges normally."))}
@@ -96,12 +96,12 @@ export const AudioPage: FC<{
   state: State;
   busy: boolean;
   pending: boolean;
-  onEnabled(enabled: boolean): void;
+  onEnabled(enabled: boolean): Promise<unknown>;
   onReapply(): void;
   onRecalibrate(): void;
 }> = ({ state, busy, pending, onEnabled, onReapply, onRecalibrate }) => <>
   <PanelSection title="Smart amp tuning">
-    <PanelSectionRow><ToggleField label="AYANEO speaker tuning" description={state.audio_fix_supported ? "Load the official AYANEO 3 profile for both CS35L41 smart amplifiers." : state.audio_profile === "Checking" || state.audio_profile === "Pending" ? "Waiting for the SteamOS speaker controls." : "The required SteamOS firmware or CS35L41 controls are unavailable."} checked={state.audio_fix_enabled} disabled={busy || !state.audio_fix_supported} onChange={onEnabled} /></PanelSectionRow>
+    <PanelSectionRow><Switch label="AYANEO speaker tuning" description={state.audio_fix_supported ? "Load the official AYANEO 3 profile for both CS35L41 smart amplifiers." : state.audio_profile === "Checking" || state.audio_profile === "Pending" ? "Waiting for the SteamOS speaker controls." : "The required SteamOS firmware or CS35L41 controls are unavailable."} checked={state.audio_fix_enabled} disabled={busy || !state.audio_fix_supported} onChange={onEnabled} /></PanelSectionRow>
     {infoRow(state.audio_fix_installed ? state.audio_profile : state.audio_profile === "Pending" ? "Applying…" : "Not applied",
       state.audio_fix_error || (state.audio_profile === "AYANEO v0.65" ? "Both speaker DSPs use the device-specific v0.65 tuning."
         : state.audio_profile === "Pending" || state.audio_profile === "Checking" ? "Waiting to verify the speaker profile."
@@ -118,12 +118,12 @@ export const AudioPage: FC<{
 export const ButtonsPage: FC<{
   state: State;
   busy: boolean;
-  onButtonFix(enabled: boolean): void;
-  onTmGuard(enabled: boolean): void;
+  onButtonFix(enabled: boolean): Promise<unknown>;
+  onTmGuard(enabled: boolean): Promise<unknown>;
 }> = ({ state, busy, onButtonFix, onTmGuard }) => <PanelSection title="Controller buttons">
   {controllerUnavailable(state)}
-  <PanelSectionRow><ToggleField label="Fix key binding" description="Make LC1/RC1 work next to LC/RC as four separate buttons. Menu/QAM variants are detected automatically. The controller briefly disconnects while this changes." checked={state.button_fix_installed} disabled={busy || state.controller_supported === false} onChange={onButtonFix} /></PanelSectionRow>
-  <PanelSectionRow><ToggleField label="TM Guard" description="Return the controller to gamepad mode after an accidental TM press. It does not respond for about five seconds meanwhile." checked={state.tm_guard_enabled} disabled={busy} onChange={onTmGuard} /></PanelSectionRow>
+  <PanelSectionRow><Switch label="Fix key binding" description="Make LC1/RC1 work next to LC/RC as four separate buttons. Menu/QAM variants are detected automatically. The controller briefly disconnects while this changes." checked={state.button_fix_installed} disabled={busy || state.controller_supported === false} onChange={onButtonFix} /></PanelSectionRow>
+  <PanelSectionRow><Switch label="TM Guard" description="Return the controller to gamepad mode after an accidental TM press. It does not respond for about five seconds meanwhile." checked={state.tm_guard_enabled} disabled={busy} onChange={onTmGuard} /></PanelSectionRow>
   {infoRow(state.tm_guard_status, state.tm_guard_recoveries ? `Recovered ${state.tm_guard_recoveries} TM mode change${state.tm_guard_recoveries === 1 ? "" : "s"} since plugin start.` : "The physical TM button remains available when TM Guard is disabled.")}
 </PanelSection>;
 
@@ -133,13 +133,13 @@ const displayFixOn = (state: State) => state.screen_native ? Boolean(state.scree
 export const DisplayPage: FC<{
   state: State;
   busy: boolean;
-  onChange(enabled: boolean): void;
+  onChange(enabled: boolean): Promise<unknown>;
   onRestart(): void;
 }> = ({ state, busy, onChange, onRestart }) => <PanelSection title="Display definition">
   {state.screen_native
     ? infoRow("SteamOS display profile in use", "SteamOS now ships its own AYANEO 3 definition, so Companion's is not installed. The HDR peak fix stays on while this switch is on.")
     : null}
-  <PanelSectionRow><ToggleField label="Install display definition" description={state.screen_conflict ? "Another display definition is installed. Turning this on replaces it, after asking you." : "Install the AYANEO 3 OLED HDR, color and 60/90/120/144 Hz gamescope definition with Gamma 2.2 output. It is kept across SteamOS updates."} checked={displayFixOn(state)} disabled={busy} onChange={onChange} /></PanelSectionRow>
+  <PanelSectionRow><Switch label="Install display definition" description={state.screen_conflict ? "Another display definition is installed. Turning this on replaces it, after asking you." : "Install the AYANEO 3 OLED HDR, color and 60/90/120/144 Hz gamescope definition with Gamma 2.2 output. It is kept across SteamOS updates."} checked={displayFixOn(state)} disabled={busy} onChange={onChange} /></PanelSectionRow>
   {state.edid_patched ? infoRow("HDR brightness corrected", `Games see AYANEO's advertised ${state.edid_game_nits}-nit maximum.`)
     : !displayFixOn(state) ? infoRow("HDR brightness fix off", `${state.edid_game_nits ? `Games see a ${state.edid_game_nits}-nit maximum. ` : ""}Turn the switch on to give games AYANEO's 800 nits on the built-in screen.`)
     : state.edid_game_nits ? infoRow("HDR brightness not corrected", `Games see a ${state.edid_game_nits}-nit maximum. The fix is only for the built-in screen, where it takes a few seconds.`)

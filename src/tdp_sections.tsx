@@ -3,9 +3,9 @@
 // Copyright (c) 2026 Rayek
 // The Notice, Power, Custom limits and More sections of the TDP page (tdp.tsx).
 
-import { ButtonItem, DropdownItem, PanelSection, PanelSectionRow, SliderField, ToggleField } from "@decky/ui";
+import { ButtonItem, DropdownItem, PanelSection, PanelSectionRow, SliderField } from "@decky/ui";
 import { unwrap } from "./shared";
-import { confirmAction, detailsRows, infoRow } from "@rayek/deckykit/frontend/ui";
+import { confirmAction, detailsRows, infoRow, Switch } from "@rayek/deckykit/frontend/ui";
 import {
   absolute, batteryNote, boostRoomNote, drawText, fromAbsolute, limitsText, normalise, offsetMax, ownTuning, powerSummary, PRESET_LABELS,
   PRESET_ORDER, presetNote, resolvedPreset, scopeNote, simpleTuning, sourceNote, tdpNotice, withFppt, withSpl, withSppt,
@@ -47,7 +47,7 @@ export const powerSection = (s: TdpState) => {
     acSeparate, setAcSeparate, acOnline, tdpAvailable, enabled, setEnabled, setSavedPreset, savedPreset,
     setSavedAcPreset, savedAcPreset, globalProfile, setGlobalProfile, adoptGlobalSettings, showGameProfile,
     setProfileAttempt, profilePending, profileError, info, cpuBusy, loading, batteryMax,
-    cpuBusyOwnersRef, running: backendRunning } = s;
+    cpuBusyOwnersRef, running: backendRunning, scopeRedraw, redrawScope } = s;
   /** Run `proceed` now, or after confirming that the unsaved Custom limits are dropped. */
   const askDiscard = (proceed: () => void) => {
     const discard = () => {
@@ -59,7 +59,8 @@ export const powerSection = (s: TdpState) => {
       proceed();
     };
     if (!dirtyRef.current) return discard();
-    confirmAction("Discard unsaved changes?", "Your changes to these limits haven't been applied.", "Discard", discard, { destructive: true });
+    confirmAction("Discard unsaved changes?", "Your changes to these limits haven't been applied.", "Discard", discard,
+      { destructive: true, onCancel: redrawScope });
   };
 
   // ── Preset handler ────────────────────────────────────────────────────────────
@@ -182,6 +183,7 @@ export const powerSection = (s: TdpState) => {
     } catch (e: unknown) {
       if (!operationCurrent(op)) return;
       showError("scope", e);
+      redrawScope();
       // A step may have landed before the failure; show what the backend kept.
       setProfileAttempt(attempt => attempt + 1);
     } finally { finishOperation(op); }
@@ -226,7 +228,7 @@ export const powerSection = (s: TdpState) => {
   return (
     <PanelSection title="Power">
       <PanelSectionRow>
-        <ToggleField
+        <Switch
           label="Enable TDP control"
           description={enableDescription}
           checked={enabled}
@@ -236,6 +238,7 @@ export const powerSection = (s: TdpState) => {
       </PanelSectionRow>
       {enabled && game && <PanelSectionRow>
         <DropdownItem
+          key={scopeRedraw}
           label={`Settings for ${game.name}`}
           description={scopeDescription}
           selectedOption={scope}
@@ -247,6 +250,7 @@ export const powerSection = (s: TdpState) => {
       </PanelSectionRow>}
       {enabled && game && perGame && acSeparate && <PanelSectionRow>
         <DropdownItem
+          key={scopeRedraw}
           label="Edit settings for"
           description={sourceDescription}
           selectedOption={editingAc ? "charger" : "battery"}
@@ -464,7 +468,7 @@ export const moreSection = (s: TdpState) => {
   return (
     <PanelSection title="More">
       <PanelSectionRow>
-        <ToggleField
+        <Switch
           label="Separate boost limits"
           description={failureFor("advanced") ?? "Set slow and fast boost yourself in Custom."}
           checked={advancedTdpControl}

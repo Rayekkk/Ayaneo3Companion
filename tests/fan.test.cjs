@@ -16,7 +16,7 @@ const label=(tree,name)=>find(tree,n=>n.props?.label===name);
 const buttonText=n=>Array.isArray(n.props?.children)?n.props.children.join(''):n.props?.children;
 const button=(tree,name)=>find(tree,n=>n.type==='ButtonItem'&&buttonText(n)===name);
 // A fake fan backend behind every RPC, answering in the D2 shape: {ok, state} or {ok: false, error}.
-function harness(initialState=initial,component='FanPage',keep=['CurveGraph','FullEditor']){
+function harness(initialState=initial,component='FanPage',keep=['CurveGraph','FullEditor'],refuse=''){
   let state=json(initialState), read=null, failSave=false,modal=null;
   const h=panel({entry:'src/fan.tsx',component,keep,
     ui:{GamepadButton:{OK:1,CANCEL:2,BUMPER_LEFT:5,BUMPER_RIGHT:6,DIR_UP:9,DIR_DOWN:10,DIR_LEFT:11,DIR_RIGHT:12},
@@ -26,6 +26,7 @@ function harness(initialState=initial,component='FanPage',keep=['CurveGraph','Fu
         // A failed read rejects, as Decky does when the backend is gone.
         if(name==='fan_get_state')return read?read().then(s=>({ok:true,state:s})):{ok:true,state:json(state)};
         try{
+          if(name===refuse)throw Error('refused');
           if(name==='fan_set_enabled'){state.settings.enabled=args[0];state.settings.revision++;state.telemetry.active=args[0];state.telemetry.automatic=!args[0];}
           if(name==='fan_save_assignment_mode'){assert.equal(args[1],state.settings.revision);state.settings.assign_tdp_presets=args[0];state.settings.revision++;}
           if(name==='fan_save_curve'){
@@ -47,6 +48,8 @@ function harness(initialState=initial,component='FanPage',keep=['CurveGraph','Fu
 }
 // The fan graph draws inside curve.tsx's CurveGraph (the same name): run it too, so the tree is its Focusable frame.
 const graphHarness=()=>harness(initial,'CurveGraph',['FullEditor']);
+/** What the page gave its full-screen editor. */
+const editorProps=h=>find(h.getModal().node,n=>n.type?.name==='FullEditor').props;
 const editing=tree=>typeof tree.props.onGamepadDirection==='function';
 const text=node=>node==null||node===false?'':typeof node!=='object'?String(node):
   (Array.isArray(node)?node:[node.props?.children]).map(text).join(' ');
@@ -407,7 +410,7 @@ test('a draft stays saveable when Fan Control turns itself off around the full s
   const on={...initial,settings:{...initial.settings,enabled:true}};
   const off=s=>{s.settings.enabled=false;s.settings.revision++;s.error='Fan watchdog stopped.';};
   const open=async h=>{button(h.render(),'Full screen curve editor').props.onClick();h.render();
-    const {props:shown}=h.getModal().node.props.children,dialog=harness(h.getState());
+    const shown=editorProps(h),dialog=harness(h.getState());
     const props={fullscreen:true,initialEditor:shown.initial,onEditorChange:shown.onResult};
     return{dialog,view:()=>dialog.render(props)};};
   const saveAll=tree=>find(tree,n=>n.type==='DialogButton'&&n.props.children==='Save global curve').props.onClick();
@@ -443,7 +446,7 @@ test('every curve this page sent can be the saved one, also from a closed full s
   for (const foreign of [false,true]) {
     const page=harness(on);page.render();await flush();
     button(page.render(),'Full screen curve editor').props.onClick();page.render();
-    const {props:shown}=page.getModal().node.props.children,dialog=harness(on);
+    const shown=editorProps(page),dialog=harness(on);
     const view=()=>dialog.render({fullscreen:true,initialEditor:shown.initial,onEditorChange:shown.onResult});
     view();await flush();graph(dialog,view()).edit(1,30,0);
     const sent=json(graph(dialog,view()).curve);
@@ -500,8 +503,9 @@ test('curve assignments stay on while a curve that would be hidden has unsaved c
   const toggle=()=>label(tree,'Assign curves to TDP presets').props;
   assert.equal(toggle().description,'Save or discard your curve changes first.');
   assert.notEqual(toggle().disabled,true,'the last row keeps the focus');
-  toggle().onChange(false);await flush();tree=h.render(props);
+  toggle().onChange(false);tree=h.render(props);await flush();tree=h.render(props);
   assert.equal(h.getState().settings.assign_tdp_presets,true);
+  assert.equal(toggle().checked,true,'the switch goes back');
   assert.ok(label(tree,'Curve').props.rgOptions.some(o=>/^Silent.*unsaved/.test(o.label)),'the draft is still there');
   label(tree,'Curve').props.onChange({data:'silent'});tree=h.render(props);
   button(tree,'Discard changes').props.onClick();tree=h.render(props);
@@ -525,4 +529,13 @@ test('curve assignments stay on while a curve that would be hidden has unsaved c
   label(view,'Assign curves to TDP presets').props.onChange(true);await flush();view=other.render(otherProps);
   assert.equal(label(view,'Curve').props.rgOptions.some(o=>/unsaved/.test(o.label)),false);
   other.unmount();
+});
+test('a refused switch of Fan Control goes back with the reason under it', async () => {
+  for (const [name,call,on] of [['Enable fan control','fan_set_enabled',false],['Assign curves to TDP presets','fan_save_assignment_mode',true]]) {
+    const h=harness(initial,'FanPage',['CurveGraph','FullEditor'],call);
+    h.render();await flush();
+    const toggle=()=>label(h.render(),name).props;
+    toggle().onChange(!on);assert.equal(toggle().checked,!on,'as pressed until the answer');await flush();
+    assert.deepEqual([toggle().checked,toggle().description],[on,'refused']);h.unmount();
+  }
 });

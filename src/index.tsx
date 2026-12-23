@@ -7,9 +7,9 @@
 /// <reference path="../node_modules/@rayek/deckykit/frontend/steam.d.ts" />
 
 import { callable, definePlugin, useQuickAccessVisible } from "@decky/api";
-import { DropdownItem, Field, PanelSection, PanelSectionRow, Spinner, staticClasses, ToggleField } from "@decky/ui";
+import { DropdownItem, Field, PanelSection, PanelSectionRow, Spinner, staticClasses } from "@decky/ui";
 import { FC, useCallback, useEffect, useRef, useState } from "react";
-import { ActionButton, confirmAction, infoRow, notify, PageHeader, PageShell, SectionLink } from "@rayek/deckykit/frontend/ui";
+import { ActionButton, confirmAction, infoRow, notify, PageHeader, PageShell, SectionLink, Switch } from "@rayek/deckykit/frontend/ui";
 import { BumperTabs } from "@rayek/deckykit/frontend/tabs";
 import { unwrap } from "./shared";
 import { SLIDER_TRACK } from "@rayek/deckykit/frontend/steamInternals";
@@ -311,8 +311,8 @@ const Content: FC = () => {
   if (state.settings_error || state.startup_error || state.initializing) return <PageShell rootRef={panelRef}><PanelSection title={state.settings_error && state.supported ? "Some settings are damaged" : "Plugin unavailable"}>{infoRow(state.initializing ? "Starting hardware controls" : "Settings require attention", state.settings_error && state.supported ? `${state.settings_error} TDP and Fan Control have settings of their own and are not affected by this.` : state.settings_error || state.startup_error || "Waiting for the backend to finish initializing.")}{state.settings_error && <PanelSectionRow><ActionButton onClick={confirmReset}>Reset settings</ActionButton></PanelSectionRow>}</PanelSection>{!state.initializing && updateSection}</PageShell>;
   if (!state.supported) return <PageShell rootRef={panelRef}><PanelSection title="Unsupported device">{infoRow(state.device, "AYANEO 3 is required.")}</PanelSection></PageShell>;
 
-  const changeScreenFix = (enabled: boolean) => {
-    const apply = (replaceExisting = false) => void run(
+  const changeScreenFix = (enabled: boolean): Promise<unknown> => {
+    const apply = (replaceExisting = false) => run(
       "screen",
       () => setScreenFix(enabled, replaceExisting),
       "Display fix failed",
@@ -321,12 +321,11 @@ const Content: FC = () => {
       replaceExisting ? SECTION_TITLES.screen : undefined,
     );
     if (enabled && state.screen_conflict) {
-      confirmAction("Replace display definition?",
+      return new Promise(done => confirmAction("Replace display definition?",
         "Another AYANEO 3 gamescope display definition is already installed. Companion must replace it to manage the display. The existing file will be backed up before any change.",
-        "Replace", () => apply(true));
-      return;
+        "Replace", () => done(apply(true)), { onCancel: () => done(null) }));
     }
-    apply();
+    return apply();
   };
 
   const setVibrationLevel = (value: number) => {
@@ -456,7 +455,7 @@ const Content: FC = () => {
 
     {activeSection === "rgb" && <PanelSection title="LED settings">
       {controllerUnavailable(state)}
-      <PanelSectionRow><ToggleField label="Stick lights" disabled={controllerBusy} checked={state.controller.rgb_mode !== "off"} onChange={on => setRgbMode(on ? queue.lastRgbMode.current! : "off")} /></PanelSectionRow>
+      <PanelSectionRow><Switch label="Stick lights" disabled={controllerBusy} checked={state.controller.rgb_mode !== "off"} onChange={async on => setRgbMode(on ? queue.lastRgbMode.current! : "off")} /></PanelSectionRow>
       {state.controller.rgb_mode !== "off" && <>
         <PanelSectionRow><DropdownItem label="LED mode" disabled={controllerBusy} selectedOption={state.controller.rgb_mode} rgOptions={rgbOptions.filter(option => option.data !== "off")} onChange={option => setRgbMode(option.data as RgbMode)} /></PanelSectionRow>
         {state.controller.rgb_mode !== "rainbow" && <>
@@ -475,7 +474,7 @@ const Content: FC = () => {
 
     {activeSection === "battery" && <BatteryPage
       state={state} battery={battery} error={batteryReadError} busy={busy}
-      onBypass={enabled => void run("battery", () => setChargeBypass(enabled), "Charge bypass failed", enabled ? "Charging bypass enabled." : "Automatic charging restored.")}
+      onBypass={enabled => run("battery", () => setChargeBypass(enabled), "Charge bypass failed", enabled ? "Charging bypass enabled." : "Automatic charging restored.")}
     />}
 
     {activeSection === "modules" && <MagicModulesPage
@@ -490,7 +489,7 @@ const Content: FC = () => {
 
     {activeSection === "audio" && <AudioPage
       state={state} busy={busy} pending={pendingAction === "audio"}
-      onEnabled={enabled => void run("audio", () => setAudioFix(enabled), "Audio fix failed", enabled ? "AYANEO speaker tuning enabled." : "Generic audio profile restored.")}
+      onEnabled={enabled => run("audio", () => setAudioFix(enabled), "Audio fix failed", enabled ? "AYANEO speaker tuning enabled." : "Generic audio profile restored.")}
       onReapply={() => void run("audio", () => reapplyAudioFix(), "Audio fix failed", "AYANEO speaker tuning reapplied.")}
       onRecalibrate={() => confirmAction("Recalibrate speakers?",
         "Let the console cool to room temperature first. Sound stops for a few seconds while both speakers are measured. The result is saved in the console and stays after a reinstall.",
@@ -500,8 +499,8 @@ const Content: FC = () => {
 
     {activeSection === "buttons" && <ButtonsPage
       state={state} busy={busy}
-      onButtonFix={enabled => void run("buttons", () => setButtonFix(enabled), "Key binding fix failed", enabled ? "Key binding fix enabled." : "Native key mapping restored.")}
-      onTmGuard={enabled => void run("buttons", () => setTmGuard(enabled), "TM Guard failed", enabled ? "TM Guard enabled." : "TM Guard disabled.")}
+      onButtonFix={enabled => run("buttons", () => setButtonFix(enabled), "Key binding fix failed", enabled ? "Key binding fix enabled." : "Native key mapping restored.")}
+      onTmGuard={enabled => run("buttons", () => setTmGuard(enabled), "TM Guard failed", enabled ? "TM Guard enabled." : "TM Guard disabled.")}
     />}
 
     {activeSection === "screen" && <DisplayPage state={state} busy={busy} onChange={changeScreenFix}

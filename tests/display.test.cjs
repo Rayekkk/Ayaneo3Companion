@@ -97,3 +97,14 @@ test('a change of the display asks for a restart only when one is needed', async
     assert.ok(shown.some(v => v === text), `${text}: ${shown.filter(v => /definition|fix turned/.test(v))}`);
   }
 });
+
+test('the switch goes back when the question about another definition is cancelled', async () => {
+  const { h, dialogs } = await openPage({ screen_installed: false, screen_conflict: true });
+  const toggle = () => all(h.render()).find(n => n.type === 'ToggleField').props;
+  toggle().onChange(true); assert.equal(toggle().checked, true); await settle();
+  assert.equal(toggle().checked, true, 'as pressed while it asks');
+  dialogs[0].props.onCancel(); await settle();
+  assert.equal(toggle().checked, false);
+  assert.equal(h.calls.some(call => call.name === 'set_screen_fix'), false);
+  h.unmount();
+});

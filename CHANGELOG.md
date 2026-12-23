@@ -121,6 +121,8 @@ All notable changes to AYANEO 3 Companion, newest first.
 
 **Panel**
 - The result of an action no longer appears on another page opened in the meantime.
+- A switch whose change failed or was cancelled goes back to where it was; it used to stay where it was pressed until
+  the page was opened again. So do the lists **Settings for** a game and **Edit settings for** on the TDP page.
 - On the Steam client of December 2026 the lighting sliders show their colors again, the TDP page hears about a wake
   from sleep again, and the fan curve editor cannot cover Steam's screen.
 

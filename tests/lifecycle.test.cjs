@@ -167,6 +167,24 @@ test('the result of an action never shows on a page opened after it', async () =
   }
 });
 
+test('a refused switch of a hardware page goes back', async () => {
+  const on = { ...state, charge_bypass_supported: true, audio_fix_supported: true, audio_fix_enabled: true };
+  for (const [title, name, label, call] of [
+    ['Battery', 'BatteryPage', 'Bypass charging', 'set_charge_bypass'],
+    ['Audio', 'AudioPage', 'AYANEO speaker tuning', 'set_audio_fix'],
+    ['Key binding', 'ButtonsPage', 'Fix key binding', 'set_button_fix'],
+    ['Key binding', 'ButtonsPage', 'TM Guard', 'set_tm_guard'],
+  ]) {
+    const h = panel({ keep: KEEP.filter(kept => kept !== name), ui: { Router: { MainRunningApp: null } } });
+    h.render(); h.respond('get_state', ok(on)); await settle(); open(h, title);
+    const toggle = () => all(h.render()).find(n => n.type === 'ToggleField' && n.props.label === label).props;
+    const was = Boolean(toggle().checked);
+    toggle().onChange(!was); assert.equal(toggle().checked, !was, 'as pressed until the answer');
+    h.respond(call, refused()); await settle();
+    assert.equal(Boolean(toggle().checked), was, label); h.unmount();
+  }
+});
+
 test('polling is single flight and hidden or unmounted answers are ignored; a remount shows cached summaries', async () => {
   const polling = harness({ visible: false }); polling.render(); assert.equal(polling.calls.length, 0, 'hidden content does not read hardware');
   setVisible(polling, true); polling.tick(); polling.tick(); assert.equal(count(polling, 'get_state'), 1, 'polling is single flight');

@@ -3,13 +3,13 @@
 // Fan Control page from LegionGo2Companion, for the AYANEO 3: the curve is the EC's duty in percent,
 // the tachometer is shown as measured RPM only.
 import { callable, useQuickAccessVisible } from "@decky/api";
-import { ButtonItem, PanelSection, PanelSectionRow, ToggleField, Focusable, GamepadButton,
+import { ButtonItem, PanelSection, PanelSectionRow, Focusable, GamepadButton,
   DropdownItem, Dropdown, DialogBody, DialogLabel, DialogFooter, DialogButton, Spinner } from "@decky/ui";
 import { FC, useEffect, useRef, useState } from "react";
 import { CurveAxes, CurveDialog, CurveGraph as Graph, curveLayout, type CurveLayout, type CurveSize, type Point } from "@rayek/deckykit/frontend/curve";
 import { errorText, type Result } from "@rayek/deckykit/frontend/result";
 import { unwrap } from "./shared";
-import { colors, infoRow, notify as toast, openWindow } from "@rayek/deckykit/frontend/ui";
+import { colors, infoRow, notify as toast, openWindow, Switch } from "@rayek/deckykit/frontend/ui";
 import { curveName as title, editPoint, fanStatus, nudgeSpeed, pctForRpm, pointText, saveLabel, speedText,
   type Curve, type FanLimits } from "./fan_model";
 
@@ -303,8 +303,8 @@ export const FanPage: FC<{viewVisible?: boolean; isViewVisible?: () => boolean; 
     show(points,true);setSelected(0);
     notify(`${title(name)} loaded. Save to use it.`);
   };
-  const switchAssignments = (enabled: boolean) => void mutate(()=>saveAssignments(enabled,status.settings.revision),"assign");
-  const toggle = (enabled: boolean) => void mutate(()=>setEnabled(enabled),"enabled");
+  const switchAssignments = (enabled: boolean) => mutate(()=>saveAssignments(enabled,status.settings.revision),"assign");
+  const toggle = (enabled: boolean) => mutate(()=>setEnabled(enabled),"enabled");
   const openFull = () => {
     if (busyRef.current || fullscreen) return;
     stash();
@@ -360,7 +360,7 @@ export const FanPage: FC<{viewVisible?: boolean; isViewVisible?: () => boolean; 
         <div style={{fontSize:20,fontWeight:600}}>{fanReadingLabel(status,now)}</div>
         <div style={{fontSize:13,color:colors.muted,marginTop:4}}>{fanState.headline}</div>
       </div>
-      <PanelSectionRow><ToggleField label="Enable fan control" checked={status.settings.enabled}
+      <PanelSectionRow><Switch label="Enable fan control" checked={status.settings.enabled}
         disabled={busy || !status.settings.enabled && (!status.supported || !!status.ownership?.blocked || dirty || !!status.needs_curve_review)}
         description={enableDescription}
         onChange={toggle} /></PanelSectionRow>
@@ -382,10 +382,10 @@ export const FanPage: FC<{viewVisible?: boolean; isViewVisible?: () => boolean; 
     </PanelSection>
     <PanelSection title="Settings">
       {/* The page's last row is never disabled, so focus never falls off the page; mutate() ignores it while another change runs. */}
-      <PanelSectionRow><ToggleField label="Assign curves to TDP presets" checked={assignmentMode}
+      <PanelSectionRow><Switch label="Assign curves to TDP presets" checked={assignmentMode}
         description={failure("assign") ?? (anyDirty || status.needs_curve_review ? "Save or discard your curve changes first."
           : <span data-fan-assignment-note="true">{ASSIGNMENT_NOTE}</span>)}
-        onChange={enabled => { if (!anyDirty && !status.needs_curve_review) switchAssignments(enabled); }} /></PanelSectionRow>
+        onChange={async enabled => { if (!anyDirty && !status.needs_curve_review) await switchAssignments(enabled); }} /></PanelSectionRow>
     </PanelSection>
   </div>;
 };

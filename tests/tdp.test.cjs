@@ -559,6 +559,32 @@ test('This game + charger keeps the stored charger values both ways', async () =
   assert.deepEqual(Array.from(h.calls.filter(c => c.name === 'set_game_ac_profile').at(-1).args), ['111', 13000, 16000, 21000, false, '']);
   assert.equal(field(h.render(), 'Edit settings for'), undefined); h.unmount();
 });
+test('a refused switch of the TDP page goes back with the reason under it', async () => {
+  for (const [label, name] of [['Enable TDP control', 'set_plugin_enabled'], ['Separate boost limits', 'set_advanced_tdp_control']]) {
+    const h = mount({ responses: { [name]: { ok: false, error: 'disk full' } } }); await ready(h);
+    const toggle = () => field(h.render(), label).props;
+    assert.equal(toggle().checked, true);
+    toggle().onChange(false); assert.equal(toggle().checked, false, 'as pressed until the answer'); await settle();
+    assert.deepEqual([toggle().checked, toggle().description], [true, 'disk full'], label); h.unmount();
+  }
+});
+test('a list of the TDP page is drawn anew when its choice was refused or cancelled', async () => {
+  const h = mount({ game: 222, responses: { set_game_profile_active: { ok: false, error: 'disk full' } } }); await ready(h);
+  const source = () => field(h.render(), 'Edit settings for');
+  let key = scopeMenu(h.render()).key;
+  const redrawn = () => { const old = key; key = scopeMenu(h.render()).key; return key !== old; };
+  chooseScope(h, 'global'); await settle();
+  assert.ok(redrawn(), 'refused');
+  assert.equal(scopeMenu(h.render()).props.selectedOption, 'game_ac'); await settle();
+  field(h.render(), 'Sustained power · 22 W').props.onChange(14); h.render();
+  assert.ok(!redrawn(), 'not by an edit');
+  chooseScope(h, 'global'); h.modals.at(-1).props.onCancel(); await settle();
+  assert.ok(redrawn(), 'cancelled');
+  source().props.onChange({ data: 'charger' }); h.modals.at(-1).props.onCancel(); await settle();
+  assert.ok(redrawn()); assert.equal(source().key, key);
+  assert.equal(source().props.selectedOption, 'battery');
+  h.unmount();
+});
 test('an unsaved Custom draft asks before a scope change; a preset drops it silently', async () => {
   const h = mount({ game: 111 }); await ready(h);
   const custom = () => find(h.render(), n => n.type === 'PanelSection' && /^Custom limits/.test(n.props?.title));
@@ -878,15 +904,16 @@ test('CPU section: an unexpected backend error fails like a rejected call, a ref
   assert.equal(boost(unreadable).props.disabled, true); unreadable.unmount();
 
   const failed = section({ get_cpu_power_controls: controls, set_cpu_boost: unexpected }); await settle();
-  boost(failed).props.onChange(true); await settle();
+  boost(failed).props.onChange(true); boost(failed); await settle();
   assert.equal(failed.toasts.at(-1).body, unexpected.error);
   assert.equal(failed.calls.filter(c => c.name === 'get_cpu_power_controls').length, 2, 'the controls are read again');
   assert.equal(boost(failed).props.checked, false); failed.unmount();
 
   const refused = section({ get_cpu_power_controls: controls,
     set_cpu_boost: { ...controls, ok: false, error: '', cpu_boost: { available: true, enabled: false, error: 'firmware refused' } } });
-  await settle(); boost(refused).props.onChange(true); await settle();
+  await settle(); boost(refused).props.onChange(true); boost(refused); await settle();
   assert.equal(boost(refused).props.description, 'firmware refused', 'a refusal shows its control error');
+  assert.equal(boost(refused).props.checked, false, 'and the switch goes back');
   assert.equal(refused.toasts.at(-1).body, 'firmware refused'); refused.unmount();
 });
 test('the rules and texts of tdp_model.ts', () => {

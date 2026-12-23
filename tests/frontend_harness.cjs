@@ -23,6 +23,11 @@
 // `writes` counts state setter calls (a late answer to an unmounted or hidden panel must write nothing,
 // Ayaneo3Companion); `timers`/`intervals` list every timeout/interval set ({ms, done}), and `tick(ms)` runs only
 // the intervals of that period (a page with several pollers, Ayaneo3Companion).
+// Steam's ToggleField is played as it behaves: it moves by itself when pressed and follows `checked` only when that
+// changes, so a switch whose change failed shows the wrong place unless the panel puts it back (known by its component
+// and its key or label; `ui: { ToggleField }` replaces it).
+// `contexts` are the contexts made with createContext: an element is drawn where it is created, before its Provider, so a
+// Provider passes nothing down and a test sets `contexts[i].value` itself.
 // Deliberately not here: real React rendering (DeckyEQ keeps vitest), unmounting a component that leaves the tree
 // (its effects clean up on unmount()/remount()), DOM.
 //
@@ -46,13 +51,15 @@ const settle = async () => { for (let i = 0; i < 24; i++) await Promise.resolve(
  * globals: Steam globals (appStore, SteamClient...); keep: components left as elements, not rendered;
  * responses: RPC name -> answer (or function of the arguments) given at once; strict: other RPCs fail;
  * api: extra or replaced @decky/api members (e.g. a toaster that throws); modules: name -> exports for any other
- * import (stubs for files the test does not want to run).
+ * import (stubs for files the test does not want to run); node(type, props): what the `ref` of a drawn element gets, such
+ * as { focus() {} } (without it every ref stays as it is, there is no DOM).
  */
 function harness({ entry = 'src/index.tsx', component = 'Content', ui = {}, globals = {}, keep = [],
-  responses = {}, strict = false, api = {}, modules = {} } = {}) {
+  responses = {}, strict = false, api = {}, modules = {}, node } = {}) {
   const slots = new Map(), effects = new Map(), pending = [], calls = [], timers = [], intervals = [], toasts = [];
   const listeners = new Map(), frames = [], events = [], storage = new Map();
   let clock = 0, visible = true, writes = 0;
+  const contexts = [];
   const same = (a, b) => a && b && a.length === b.length && a.every((v, i) => Object.is(v, b[i]));
   const slot = () => {
     const f = frames[frames.length - 1];
@@ -60,8 +67,11 @@ function harness({ entry = 'src/index.tsx', component = 'Content', ui = {}, glob
     return `${f.id}:${f.cursor++}`;
   };
   const hooks = {
+    createContext(value) { const context = { Provider: 'Provider', value }; contexts.push(context); return context; },
+    useContext: context => context.value,
     useState(value) { const k = slot(); if (!slots.has(k)) slots.set(k, typeof value === 'function' ? value() : value);
-      return [slots.get(k), v => { writes++; slots.set(k, typeof v === 'function' ? v(slots.get(k)) : v); }]; },
+      const mine = life;  // React ignores a set from a panel that is gone
+      return [slots.get(k), v => { writes++; if (mine === life) slots.set(k, typeof v === 'function' ? v(slots.get(k)) : v); }]; },
     useCallback(fn, deps) { const k = slot(), old = slots.get(k); if (!old || !same(old.deps, deps)) slots.set(k, { fn, deps });
       return slots.get(k).fn; },
     useMemo(fn, deps) { const k = slot(), old = slots.get(k); if (!old || !same(old.deps, deps)) slots.set(k, { value: fn(), deps });
@@ -81,7 +91,20 @@ function harness({ entry = 'src/index.tsx', component = 'Content', ui = {}, glob
     const turn = parent ? parent.children[name] = (parent.children[name] ?? 0) + 1 : 1;
     return enter(`${parent?.id ?? ''}/${name}#${key == null ? turn : `key=${key}`}`, () => type(props ?? {}));
   };
-  const el = (type, props, key) => (typeof type === 'function' && !keep.includes(type.name) ? call(type, props, key)
+  const toggles = new Map();
+  let life = 0;
+  const toggle = (props, key) => {
+    const id = `${frames[frames.length - 1]?.id ?? ''}/${key ?? props.label}`;
+    const t = toggles.get(id) ?? { given: props.checked, shown: props.checked };
+    if (t.given !== props.checked) t.given = t.shown = props.checked;
+    toggles.set(id, t);
+    return { ...props, checked: t.shown, onChange: on => { t.shown = on; return props.onChange?.(on); } };
+  };
+  const el = (type, given, key) => {
+    if (node && given?.ref && typeof type === 'string') given.ref.current = node(type, given);
+    return element(type, type === 'ToggleField' ? toggle(given, key) : given, key);
+  };
+  const element = (type, props, key) => (typeof type === 'function' && !keep.includes(type.name) ? call(type, props, key)
     : key === undefined ? { type, props } : { type, props, key });
   const jsx = { jsx: el, jsxs: el, Fragment: 'Fragment' };
   const copy = value => structuredClone(value);
@@ -172,7 +195,7 @@ function harness({ entry = 'src/index.tsx', component = 'Content', ui = {}, glob
     call.settled = true; return call;
   };
   return {
-    render, calls, timers, intervals, toasts, events, exports, window: vm.runInContext('window', context),
+    render, calls, contexts, timers, intervals, toasts, events, exports, window: vm.runInContext('window', context),
     get now() { return clock; },
     get writes() { return writes; },
     /** One round of every interval, or with ms only of those set for exactly that period. */
@@ -181,7 +204,7 @@ function harness({ entry = 'src/index.tsx', component = 'Content', ui = {}, glob
     emit(event, ...args) { (listeners.get(event) ?? []).forEach(fn => fn(...args)); },
     hide() { visible = false; }, show() { visible = true; },  // the Quick Access Menu closes / opens
     unmount() { for (const e of effects.values()) e.cleanup?.(); effects.clear(); },  // the menu closes
-    remount() { this.unmount(); slots.clear(); return render(); },  // closed and opened again
+    remount(props) { this.unmount(); slots.clear(); toggles.clear(); life++; return render(props); },  // closed and opened again
     respond(name, value) { const call = take(name); call.resolve(value); return call; },
     fail(name, error = new Error('backend gone')) { const call = take(name); call.reject(error); return call; },
     /** Every pending timeout (with maxMs, only those set for at most that long), regardless of the clock. */
