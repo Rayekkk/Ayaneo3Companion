@@ -132,7 +132,7 @@ def main() -> None:
                   "tm_guard_enabled": False, "button_fix_enabled": False, "screen_fix_enabled": False},
         tdp_settings={"settings": {"spl": 12000, "sppt": 20000, "fppt": 25000, "enabled": True, "cpu_boost_enabled": False,
                                    "epp": "balance_power", "active_preset": "custom"},
-                      "game_profiles": {"250900": profile}, "cpu_power_baseline": {"cpu_boost_enabled": True, "epp": None}},
+                      "game_profiles": {"250900": profile}, "baseline": {"cpu_boost_enabled": True, "epp": None}},
         fan_settings={"state": {"schema": 1, "enabled": False, "assign_tdp_presets": True, "revision": 7,
                                 "global_curve": curve2, "presets": {"performance": curve}}}))
     case("update-from-1-2", "console", everything, of=home(
@@ -177,7 +177,7 @@ def main() -> None:
            "button_fix_enabled": 0, "screen_fix_enabled": "", "of_a_later_version": {"kept": [1, 2.5, "\u017c"]}}
     odd_tdp = {"settings": {"spl": "12000", "sppt": 20000.0, "fppt": 1e9, "enabled": 1, "epp": 5, "active_preset": None, "later": True},
                "game_profiles": {"250900": {**profile, "spl": 10000.0, "ac_separate": 1, "later": 2}, "a b": profile, "400": [], "500": {}},
-               "cpu_power_baseline": 7, "of_a_later_version": 1}
+               "baseline": 7, "of_a_later_version": 1}
     odd_fan = {"state": {"schema": 1, "enabled": "yes", "assign_tdp_presets": 1, "revision": 7.0,
                          "global_curve": [[0, 5], [100, 20]], "presets": {"performance": curve, "nope": curve}, "later": 1}, "later": 2}
     changes = calls(("set_tm_guard", False), ("set_epp", "power", "250900", False, None, True), ("fan_save_curve", "global", curve, 0),
