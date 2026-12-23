@@ -110,6 +110,19 @@ pub fn put(into: &mut Object, prefix: &str, target: Mw) {
     }
 }
 
+/// Save the picked limits with their name under `label`. A preset leaves the user's own ones under `<prefix>custom_`, to
+/// start from when Custom is picked again.
+pub fn choose(into: &mut Object, prefix: &str, label: &str, values: Mw, name: &str) {
+    if !is_custom(values, name)
+        && let Some(own) = limits(into, prefix)
+        && is_custom(own, text(into, label))
+    {
+        put(into, &format!("{prefix}custom_"), own);
+    }
+    put(into, prefix, values);
+    into.insert(label.into(), json!(name));
+}
+
 pub fn flag(from: &Object, key: &str) -> bool {
     from.get(key) == Some(&Value::Bool(true))
 }

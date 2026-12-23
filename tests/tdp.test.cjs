@@ -543,6 +543,41 @@ test('an unsaved Custom draft asks before a scope change; a preset drops it sile
   assert.deepEqual(Array.from(h.calls.filter(c => c.name === 'apply_tdp').at(-1).args), [15000, 25000, 30000, '', 'balanced', '111']);
   assert.equal(custom(), undefined); h.unmount();
 });
+test('Custom starts from the limits a preset replaced, as a draft inside the range', async () => {
+  const own = (spl, sppt, fppt) => ({ custom_spl: spl * 1000, custom_sppt: sppt * 1000, custom_fppt: fppt * 1000 });
+  let saved = { enabled: true, spl: 15000, sppt: 25000, fppt: 30000, active_preset: 'balanced', advanced_tdp_control: true,
+    ...own(22, 50, 60), running: { spl: 15, sppt: 25, fppt: 30, preset: 'balanced', game: false } };
+  const responses = { get_settings: () => ok({ ...saved }),
+    set_advanced_tdp_control: on => { saved = { ...saved, advanced_tdp_control: on }; return { ok: true }; } };
+  const h = mount({ responses }); await ready(h);
+  pickPreset(h, 'custom'); await settle(); let view = h.render();
+  assert.equal(customSection(view).props.title, 'Custom limits · unsaved');
+  assert.ok(field(view, 'Sustained power · 22 W')); assert.ok(field(view, 'Slow boost · +21 W')); assert.ok(field(view, 'Fast boost · +23 W'));
+  assert.equal(count(h, 'apply_tdp'), 0, 'nothing runs before Apply');
+  assert.equal(enableDescription(h), 'Global: Balanced · 15 W');
+  // Another way to set boosts drops the draft: the preset still runs and Custom can be picked again.
+  field(view, 'Separate boost limits').props.onChange(false); await settle();
+  assert.equal(presetButton(h.render(), 'balanced').props.children, '> Balanced');
+  pickPreset(h, 'custom'); await settle(); view = h.render();
+  assert.ok(field(view, 'Sustained power · 22 W')); assert.equal(field(view, 'Slow boost · +10 W'), undefined);
+  button(view, 'Apply').props.onClick(); await settle();
+  assert.deepEqual(Array.from(h.calls.filter(c => c.name === 'apply_tdp').at(-1).args), [22000, 32000, 37000, '', 'custom', '']);
+  h.unmount();
+  // A game's battery and charger halves have their own; giving the draft up brings the preset back.
+  const game = separateProfile({ spl: 15, sppt: 25, fppt: 30 }, 'balanced', { spl: 10, sppt: 15, fppt: 20 }, 'silent');
+  Object.assign(game.profile, own(12, 14, 16)); Object.assign(game.ac_profile, own(18, 20, 22));
+  const g = mount({ game: 222, responses: { get_game_profile: () => ok(game) } }); await ready(g);
+  pickPreset(g, 'custom'); await settle(); assert.ok(field(g.render(), 'Sustained power · 12 W'));
+  field(g.render(), 'Edit settings for').props.onChange({ data: 'charger' }); g.modals.at(-1).props.onOK(); await settle();
+  pickPreset(g, 'custom'); await settle(); assert.ok(field(g.render(), 'Sustained power · 18 W'));
+  field(g.render(), 'Edit settings for').props.onChange({ data: 'battery' }); g.modals.at(-1).props.onOK(); await settle();
+  assert.equal(presetButton(g.render(), 'balanced').props.children, '> Balanced'); g.unmount();
+  // Unreadable settings leave the preset's limits as the start.
+  const lost = mount({ responses: { ...responses, get_settings: () => ok({ ...saved, advanced_tdp_control: true }) } }); await ready(lost);
+  lost.responses.get_settings = { ok: false, error: 'offline' };
+  pickPreset(lost, 'custom'); await settle(); view = lost.render();
+  assert.equal(customSection(view).props.title, 'Custom limits'); assert.ok(field(view, 'Sustained power · 15 W')); lost.unmount();
+});
 test('turning Separate boost limits off shows the saved limits, not the unsaved Custom draft', async () => {
   let saved = { enabled: true, spl: 18000, sppt: 24000, fppt: 31000, active_preset: 'custom', advanced_tdp_control: true };
   const h = mount({ responses: {

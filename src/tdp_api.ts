@@ -9,7 +9,7 @@ import { errorText, settle, type Result } from "@rayek/deckykit/frontend/result"
 import { notify } from "@rayek/deckykit/frontend/ui";
 import {
   fromAbsolute, resolvedPreset, simpleTuning,
-  type Caps, type CapsInfo, type CpuPowerControls, type PresetTable, type RunningLimits, type TdpInfo,
+  type Caps, type CapsInfo, type CpuPowerControls, type OwnLimits, type PresetTable, type RunningLimits, type TdpInfo,
 } from "./tdp_model";
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
@@ -27,11 +27,11 @@ export function savedTuning(limits: { spl: number; sppt: number; fppt: number },
 }
 
 // ── Types ──────────────────────────────────────────────────────────────────────
-export interface Settings   { spl: number; sppt: number; fppt: number; enabled: boolean;
+export interface Settings extends OwnLimits { spl: number; sppt: number; fppt: number; enabled: boolean;
                        active_preset?: string; advanced_tdp_control?: boolean; running?: RunningLimits }
 export interface TdpResult extends Result<never> { skipped?: boolean; returncode?: number }
 export interface PowerSource { ac: boolean }
-interface SavedLimits { spl: number; sppt: number; fppt: number }
+interface SavedLimits extends OwnLimits { spl: number; sppt: number; fppt: number }
 /** `active` false: the profile is kept but unused; the game runs on Global settings. */
 export type GameProfile = { error?: string; active?: boolean; ac_separate: boolean } & (
   | { exists: true; profile: SavedLimits & { preset?: string }; ac_profile: SavedLimits & { ac_preset?: string } }

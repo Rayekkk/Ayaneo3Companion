@@ -927,3 +927,61 @@ fn cpu_reads_still_answer_when_saved_settings_are_damaged() {
         assert_eq!(answer["epp"]["available"], false);
     });
 }
+
+/// A preset leaves the user's own limits where the panel finds them again: of Global, a game and its charger half.
+#[test]
+fn own_limits_outlive_a_preset() {
+    const SILENT: [i64; 3] = [10, 15, 20];
+    let own =
+        |half: &Value| ["spl", "sppt", "fppt"].map(|key| half[format!("custom_{key}")].clone());
+    let watts = |w: [i64; 3]| w.map(|w| json!(w * 1000));
+    let nothing = [Value::Null, Value::Null, Value::Null];
+    run(async {
+        // as 1.5.0 saved it, once without the name of the preset
+        for name in ["custom", ""] {
+            let saved = limits("", [12, 14, 18], json!({"active_preset": name}));
+            let bench = Bench::new().saved(json!({"settings": saved})).ready().await;
+            let state = bench.call("get_settings", json!([])).await;
+            assert_eq!(own(&state), nothing);
+            for (values, preset) in [(SILENT, "silent"), ([15, 25, 30], "balanced")] {
+                bench.call("apply_tdp", new("", values, preset)).await;
+            }
+            assert_eq!(bench.limits(), ["10/15/20", "15/25/30"]);
+            let state = bench.call("get_settings", json!([])).await;
+            assert_eq!(own(&state), watts([12, 14, 18]));
+        }
+
+        let bench = Bench::new().with(json!({})).ready().await;
+        bench.play("7");
+        bench
+            .call("apply_tdp", new("7", [9, 10, 11], "custom"))
+            .await;
+        let profile = bench.call("get_game_profile", json!(["7"])).await;
+        assert_eq!(own(&profile["profile"]), nothing, "a game has its own");
+        bench.call("apply_tdp", new("7", SILENT, "silent")).await;
+        for (args, preset) in [([13, 14, 15], "custom"), ([30, 43, 45], "performance")] {
+            let [spl, sppt, fppt] = args.map(|w| w * 1000);
+            let args = json!(["7", spl, sppt, fppt, true, preset, false]);
+            bench.call("set_game_ac_profile", args).await;
+        }
+        // Global while the game runs
+        bench
+            .call("apply_tdp", new("", [21, 22, 23], "custom"))
+            .await;
+        bench.call("apply_tdp", new("", SILENT, "silent")).await;
+        let profile = bench.call("get_game_profile", json!(["7"])).await;
+        assert_eq!(own(&profile["profile"]), watts([9, 10, 11]));
+        assert_eq!(own(&profile["ac_profile"]), watts([13, 14, 15]));
+        let state = bench.call("get_settings", json!([])).await;
+        assert_eq!(own(&state), watts([21, 22, 23]));
+        assert_eq!(mw(&bench.file()["settings"], ""), SILENT);
+    });
+    run(async {
+        // out of range in the file: never outside what the sliders can show
+        let saved = json!({"spl": 10000, "sppt": 15000, "fppt": 20000, "active_preset": "silent",
+            "custom_spl": 90000, "custom_sppt": 90000, "custom_fppt": 90000});
+        let bench = Bench::new().saved(json!({"settings": saved})).ready().await;
+        let state = bench.call("get_settings", json!([])).await;
+        assert_eq!(own(&state), watts([30, 43, 45]));
+    });
+}

@@ -7,9 +7,9 @@ import { ButtonItem, DropdownItem, PanelSection, PanelSectionRow, SliderField, T
 import { unwrap } from "./shared";
 import { confirmAction, detailsRows, infoRow } from "@rayek/deckykit/frontend/ui";
 import {
-  absolute, boostRoomNote, drawText, fromAbsolute, limitsText, normalise, offsetMax, powerSummary, PRESET_LABELS,
+  absolute, boostRoomNote, drawText, fromAbsolute, limitsText, normalise, offsetMax, ownTuning, powerSummary, PRESET_LABELS,
   PRESET_ORDER, presetNote, resolvedPreset, scopeNote, simpleTuning, sourceNote, tdpNotice, withFppt, withSpl, withSppt,
-  type PresetKey, type Tuning,
+  type OwnLimits, type PresetKey, type Tuning,
 } from "./tdp_model";
 import {
   applyTdp, deleteGameProfile, getGameProfile, getSettings, retryHelper, savedTuning, setAdvancedTdpControlCall,
@@ -42,7 +42,7 @@ export const noticeSection = (s: TdpState) => {
 
 export const powerSection = (s: TdpState) => {
   const { beginOperation, operationCurrent, finishOperation, done, showError, failureFor, clearDraft, dirtyRef,
-    draftBaseRef, preset, setBatteryPreset, setAcPreset, tuning, setTuning, acTuning, setAcTuning, active, setActive,
+    draftBaseRef, setDirty, preset, setBatteryPreset, setAcPreset, tuning, setTuning, acTuning, setAcTuning, active, setActive,
     advancedTdpControl, caps, minW, presets, editingAc, setEditingAc, perGame, setPerGame, game,
     acSeparate, setAcSeparate, acOnline, tdpAvailable, enabled, setEnabled, setSavedPreset, savedPreset,
     setSavedAcPreset, savedAcPreset, globalProfile, setGlobalProfile, adoptGlobalSettings, showGameProfile,
@@ -54,6 +54,7 @@ export const powerSection = (s: TdpState) => {
     confirmAction("Discard unsaved changes?", "Your changes to these limits haven't been applied.", "Discard", () => {
       const base = draftBaseRef.current;
       if (base) (base.ac ? setAcTuning : setTuning)(base.tuning);
+      if (base?.preset) (base.ac ? setAcPreset : setBatteryPreset)(base.preset);
       clearDraft();
       proceed();
     }, { destructive: true });
@@ -70,7 +71,19 @@ export const powerSection = (s: TdpState) => {
     if (key === "custom") {
       // A preset replaces the Custom sliders, so their draft is dropped without asking.
       clearDraft();
-      if (!advancedTdpControl) setActive(simpleTuning(active.spl, caps, minW));
+      // One's own limits from before a preset come back as a draft; without them the preset's are the start.
+      const read: Promise<OwnLimits> = perGame && game
+        ? unwrap(getGameProfile(game.appId)).then(gp => editingAc ? gp.ac_profile : gp.profile)
+        : unwrap(getSettings());
+      const saved = await read.catch(() => null);
+      if (!operationCurrent(scope)) return;
+      const own = ownTuning(saved, advancedTdpControl, caps, minW);
+      if (own) {
+        draftBaseRef.current = { ac: editingAc, tuning: active, preset: prevPreset };
+        dirtyRef.current = true;
+        setDirty(true);
+        setActive(own);
+      } else if (!advancedTdpControl) setActive(simpleTuning(active.spl, caps, minW));
       finishOperation(scope);
       return;
     }
@@ -350,7 +363,7 @@ export const customLimitsSection = (s: TdpState) => {
 };
 
 export const moreSection = (s: TdpState) => {
-  const { beginOperation, operationCurrent, finishOperation, done, showError, failureFor, clearDraft, setFailure,
+  const { beginOperation, operationCurrent, finishOperation, done, showError, failureFor, clearDraft, draftBaseRef, setBatteryPreset, setAcPreset, setFailure,
     readCaps, adoptCaps, capsNow, advancedTdpControl, setAdvancedTdpControl,
     caps, minW, presets, setTuning, setAcTuning, perGame,
     setPerGame, setProfileExists, profileExists, setAcSeparate, setEditingAc, game, enabled,
@@ -415,6 +428,9 @@ export const moreSection = (s: TdpState) => {
       } else if (!perGame || !game) {
         setTuning(global.tuning);
       }
+      // Own limits brought back over a preset were only a draft: the preset is what still runs.
+      const base = draftBaseRef.current;
+      if (base?.preset) (base.ac ? setAcPreset : setBatteryPreset)(base.preset);
       clearDraft();
     } catch (error) {
       if (operationCurrent(op)) showError("advanced", error);

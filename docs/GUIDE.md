@@ -47,6 +47,9 @@ now and the live APU power.
 - A preset applies and saves as soon as you press it.
 - **Custom** opens sliders for your own limits (5–30 W sustained, up to 43 W slow and 45 W fast
   boost); press **Apply** to use them. **Separate boost limits** switches between one slider and three.
+  The limits you applied last in Custom are remembered while a preset runs, separately for Global,
+  each game and its charger settings: choose **Custom** again and the sliders start from them,
+  unsaved until you press **Apply**.
 - **Settings for &lt;game&gt;** (while a game runs) chooses **Global**, **This game**, or
   **This game + charger** for different settings on battery and on charger. **Global** keeps
   the game's settings unused instead of deleting them.

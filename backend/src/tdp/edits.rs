@@ -55,6 +55,9 @@ impl Control {
 
     pub async fn get_settings(&self, op: &Op) -> Result<Value, Error> {
         let mut state = self.saved.settings()?;
+        if let Some(own) = limits::limits(&state, "custom_") {
+            put(&mut state, "custom_", own);
+        }
         let profiles = self.saved.profiles(PROFILES)?;
         let game = self.now(op).await?.game;
         let ac = self.inner().ac == Some(true);
@@ -111,6 +114,10 @@ impl Control {
         let half = |target: Mw, label: &str, ac| {
             let mut half = Object::new();
             put(&mut half, "", target);
+            let own = if ac { "ac_custom_" } else { "custom_" };
+            if let Some(own) = limits::limits(profile, own) {
+                put(&mut half, "custom_", own);
+            }
             half.insert(label.into(), json!(text(profile, label)));
             let cpu = Cpu::of(&state, Some(profile), ac);
             half.extend(CPU_FIELDS.map(|field| (field.to_owned(), cpu.get(field))));
@@ -376,9 +383,9 @@ impl Control {
                 }
             }
             let name = picked(&new.preset, text(profile, "ac_preset"));
-            put(profile, "ac_", limits::target(&state, new.target, &name));
+            let target = limits::target(&state, new.target, &name);
+            limits::choose(profile, "ac_", "ac_preset", target, &name);
             profile.insert("ac_separate".into(), json!(separate));
-            profile.insert("ac_preset".into(), json!(name));
             if !new.stored && now.ac {
                 self.apply_edit(op, &mut state, &profiles, now).await?;
             }
@@ -671,14 +678,13 @@ impl Control {
 fn set_global(state: &mut Object, new: &NewLimits) {
     let name = picked(&new.preset, text(state, "active_preset"));
     let target = limits::target(state, new.target, &name);
-    put(state, "", target);
-    state.insert("active_preset".into(), json!(name));
+    limits::choose(state, "", "active_preset", target, &name);
 }
 
 fn set_battery_half(state: &Object, profile: &mut Object, new: &NewLimits) {
     let name = picked(&new.preset, text(profile, "preset"));
-    put(profile, "", limits::target(state, new.target, &name));
-    profile.insert("preset".into(), json!(name));
+    let target = limits::target(state, new.target, &name);
+    limits::choose(profile, "", "preset", target, &name);
 }
 
 /// Whether the scope's CPU choice is the one that runs.

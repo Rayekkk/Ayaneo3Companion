@@ -23,6 +23,8 @@ export interface SettingsLimits {
   enabled?: boolean; running?: RunningLimits; spl?: number; sppt?: number; fppt?: number;
   active_spl?: number; active_sppt?: number; active_fppt?: number; active_preset?: string;
 }
+/** One's own limits (mW) from before a preset replaced them. */
+export interface OwnLimits { custom_spl?: number; custom_sppt?: number; custom_fppt?: number }
 export interface CpuBoostControl { available: boolean; enabled: boolean | null; error: string }
 export interface EppControl {
   compatibility_note?: string; available: boolean; value: string | null; profiles: string[];
@@ -64,6 +66,14 @@ export const fromAbsolute = (spl: number, sppt: number, fppt: number): Tuning =>
 export function simpleTuning(spl: number, caps: Caps, minW: number): Tuning {
   const bounded = clamp(spl, minW, caps.spl);
   return fromAbsolute(bounded, Math.min(bounded + 10, caps.sppt), Math.min(bounded + 15, caps.fppt));
+}
+
+/** The own limits a preset replaced, as sliders inside the range; null when there are none. */
+export function ownTuning(saved: OwnLimits | null | undefined, advanced: boolean, caps: Caps, minW: number): Tuning | null {
+  const values = [saved?.custom_spl, saved?.custom_sppt, saved?.custom_fppt].map(mw => Math.round(Number(mw) / 1000));
+  if (!values.every(w => w > 0)) return null;
+  const [spl, sppt, fppt] = values;
+  return advanced ? normalise(fromAbsolute(spl, sppt, fppt), caps, minW) : simpleTuning(spl, caps, minW);
 }
 
 /** Moving SPL re-clamps both offsets: near the ceiling there is less headroom left. */
