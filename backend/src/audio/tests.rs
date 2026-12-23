@@ -645,6 +645,44 @@ fn turning_the_tuning_off_also_takes_the_calibration_firmware_away() {
     });
 }
 
+/// It is known that nothing protects the speakers, so a profile that cannot be read then does not count as protection.
+#[test]
+fn turning_the_tuning_off_trusts_the_known_calibration_firmware_over_a_failed_read() {
+    for works in [true, false] {
+        run(async {
+            let mut console = Console::new();
+            console.call("set_audio_fix", &[json!(true)]).await.unwrap();
+            console.sim.lock().unwrap().dsps = [(true, 1); 2];
+            let (op, _) = console.op(Kind::Cleanup);
+            console.audio.uninstall(op).await.unwrap();
+            console.audio = Audio::new(&console.env);
+            console.rule(OFF_L, 2, Does::Fails); // the load and its undo
+            console.start().await;
+            console.after(3).await;
+            for read in [
+                "cget iface=CARD,name=L0 DSP1 Firmware Type",
+                "cget iface=CARD,name=R0 DSP1 Firmware Type",
+            ] {
+                console.rule(read, 1, Does::Fails);
+            }
+            if !works {
+                console.rule(OFF_L, 2, Does::Fails);
+            }
+            let off = console.call("set_audio_fix", &[json!(false)]).await;
+            let state = console.audio.state();
+            assert_eq!(off.is_ok(), works, "{off:?}");
+            if works {
+                assert_eq!(console.dsps(), [(true, 0); 2]);
+                assert_eq!(state["audio_fix_error"], "");
+            } else {
+                let text = state["audio_fix_error"].as_str().unwrap();
+                assert!(text.starts_with(UNPROTECTED), "{text}");
+                assert_eq!(state["audio_fix_enabled"], true);
+            }
+        });
+    }
+}
+
 /// An unreadable DSP profile could hide the calibration firmware, so it must not let the monitor keep sound playing
 /// instead of loading protection.
 #[test]

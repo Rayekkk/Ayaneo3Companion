@@ -255,14 +255,17 @@ impl Speakers {
             (_, true) => "Installed, not active",
             _ => GENERIC,
         };
-        shown.error = error.clone();
+        shown.error = match self.unprotected.get() && !ready {
+            true => format!("{UNPROTECTED}; {error}"),
+            false => error.clone(),
+        };
         Err(Error::refusal(error))
     }
 
     async fn change(&self, op: &Op, on: bool, before: bool) -> Result<Option<String>, Error> {
         let load = async |op: &Op, on: bool| match on {
             true => tuning::apply(op, Playback::MayStop).await,
-            false => tuning::remove(op).await,
+            false => tuning::remove(op, self.unprotected.get()).await,
         };
         let warning = load(op, on).await?; // it undoes itself
         let saved = async {

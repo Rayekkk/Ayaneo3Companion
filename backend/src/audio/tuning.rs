@@ -205,14 +205,15 @@ pub async fn apply(op: &Op, playback: Playback) -> Result<Option<String>, Error>
 }
 
 /// Give the kernel its default back when it looks in our folder, load what SteamOS uses, and delete the folder. It is
-/// loaded too where a calibration left the firmware that does not protect the speakers.
-pub async fn remove(op: &Op) -> Result<Option<String>, Error> {
+/// loaded too where a calibration left the firmware that does not protect the speakers; `unprotected`: it is known to
+/// have, which counts when the amplifiers cannot be read.
+pub async fn remove(op: &Op, unprotected: bool) -> Result<Option<String>, Error> {
     op.require("audio tuning")?;
     let path = kernel_looks_in(op).await?;
     let warning = if path == FOLDER {
         let card = known_card(op).await?;
         switch(op, card, Playback::MayStop, FOLDER, "").await?
-    } else if calibration_loaded(op).await == Some(true) {
+    } else if calibration_loaded(op).await.unwrap_or(unprotected) {
         let card = known_card(op).await?;
         switch(op, card, Playback::MayStop, &path, &path).await?
     } else {
