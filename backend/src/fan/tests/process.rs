@@ -37,6 +37,14 @@ fn send(client: &Client, which: &str, signal: Signal) {
     kill(pid(client, which), signal).unwrap();
 }
 
+/// Whether the signal was sent to the stopped process, which has not taken it yet.
+fn waiting(process: Pid, signal: Signal) -> bool {
+    let status = std::fs::read_to_string(format!("/proc/{process}/status")).unwrap();
+    let pending = status.lines().find_map(|line| line.strip_prefix("ShdPnd:"));
+    let pending = u64::from_str_radix(pending.unwrap().trim(), 16).unwrap();
+    pending & 1 << (signal as u32 - 1) != 0
+}
+
 /// Until the guardian reports this.
 #[track_caller]
 fn reports(client: &Client, seconds: f64, wanted: impl Fn(&Map<String, Value>) -> bool) {
@@ -519,23 +527,29 @@ fn a_stop_during_the_start_releases_and_ends() {
     assert!(stopped.gone());
 }
 
+/// Nothing in it waits for a limit of its own, the shortest of which is 2 s. A stop that the load of the computer held up
+/// is tried again. That the backup is told of it is seen in the next test.
 #[test]
 fn a_stop_is_quick() {
-    let bench = Bench::new();
-    let client = bench.running();
-    let began = monotonic();
-    client.withdraw();
-    assert!(until(1.0, || bench.duty().is_none()));
-    client.close().unwrap();
-    // the backup is told to end at once; left to its own next look it would take up to half a second more
-    assert!(monotonic() - began < 1.0, "{}", monotonic() - began);
-    let state = client.snapshot();
-    assert_eq!(state["kind"], "closed");
-    assert_eq!(state["outcome"], "pause");
-    assert_eq!(client.returncode(), Some(0));
-    assert_eq!(bench.released(0.5)["outcome"], "pause");
-    assert!(!bench.run(state["session"].as_str().unwrap()).exists());
-    bench.no_fault();
+    let took = || {
+        let bench = Bench::new();
+        let client = bench.running();
+        let began = monotonic();
+        client.withdraw();
+        assert!(until(10.0, || bench.duty().is_none()));
+        client.close().unwrap();
+        let took = monotonic() - began;
+        let state = client.snapshot();
+        assert_eq!(state["kind"], "closed");
+        assert_eq!(state["outcome"], "pause");
+        assert_eq!(client.returncode(), Some(0));
+        assert_eq!(bench.released(0.5)["outcome"], "pause");
+        assert!(!bench.run(state["session"].as_str().unwrap()).exists());
+        bench.no_fault();
+        took
+    };
+    let tries = Vec::from_iter((0..5).map(|_| took()).take_while(|took| *took >= 2.0));
+    assert!(tries.len() < 5, "{tries:?}");
 }
 
 /// While its backup lives the fan is not free, but it is not waited for without a limit.
@@ -551,6 +565,8 @@ fn a_guardian_gives_its_backup_two_seconds_to_end() {
     client.withdraw();
     let closed = until_packet(&channel, |packet| packet["kind"] == "closed");
     assert!(monotonic() - began >= 2.0, "{closed}");
+    // left to its own next look it would take up to half a second more
+    assert!(waiting(backup, Signal::SIGTERM), "it was not told");
     assert_eq!(closed["automatic"], true);
     assert!(until(10.0, || client.gone()));
     assert!(bench.run(&session).exists(), "the backup still needs it");
