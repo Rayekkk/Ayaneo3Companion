@@ -91,6 +91,8 @@ test('the battery page says why the battery does not charge, and nothing about a
     const h = harness(); h.render(); h.respond('get_state', ok({ ...state, charge_bypass_supported: true, ...extra })); await settle();
     const overview = find(h.render(), 'title', 'Battery').props.description;
     open(h, 'Battery'); h.respond('get_battery_status', ok({ available: true, percent: 12, status, power_w: null, seconds_to_full: null })); await settle();
+    if (extra.charge_bypass && extra.charge_bypass_supported !== false) assert.equal(find(page(h, 'BatteryPage'), 'label', 'Bypass active').props.description,
+      'While plugged in, the charger powers the console and the battery does not charge.', 'true also without a charger');
     const rows = all(page(h, 'BatteryPage')).filter(n => n.props?.description).map(n => [n.props.label, n.props.description]);
     h.unmount();
     return { overview, battery: rows[0][1], control: rows.slice(2).map(([label]) => label) };
