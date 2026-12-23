@@ -86,8 +86,8 @@ All notable changes to AYANEO 3 Companion, newest first.
   draft, and turning **Separate boost limits** off shows the saved limits instead of the draft.
 - TDP presets, **Apply**, **Separate boost limits** and profile deletion are disabled while a CPU Boost or energy
   preference change is still being saved.
-- **CPU Boost** or the energy preference that could not be read at the first start is read later, so that uninstalling
-  gives back the system's own value.
+- **CPU Boost** or the energy preference that could not be read at the first start is read later and not changed until
+  then, so that uninstalling gives back the system's own value.
 - Each game gets its own limits also after a report of the running game never got an answer.
 
 **Fan Control**

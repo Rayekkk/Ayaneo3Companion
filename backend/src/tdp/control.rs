@@ -449,6 +449,7 @@ impl Control {
             return Ok(Applied::refused(why));
         }
         let saved = self.saved.clone();
+        // an unreadable CPU control holds up only itself
         op.blocking(move |op| saved.capture_baseline(&op.env))
             .await?;
         let _one = self.running.lock().await;

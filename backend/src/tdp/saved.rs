@@ -131,29 +131,35 @@ impl Saved {
     }
 
     /// Read the system's own CPU Boost and EPP once, before the first write (blocking). An error stops that write:
-    /// without them nothing could be given back. One that cannot be read cannot be written either, so it is read later.
-    pub fn capture_baseline(&self, env: &Env) -> Result<(), Error> {
+    /// without them nothing could be given back. One that cannot be read now is returned with the reason and read later;
+    /// until then it must not be written, or the next read would take our own value for the system's.
+    pub fn capture_baseline(&self, env: &Env) -> Result<Vec<(&'static str, String)>, Error> {
         let mut marker = self.raw(BASELINE)?;
         let missing = CPU_FIELDS.map(|field| (field, !marker.contains_key(field)));
         let partly = missing[0].1 != missing[1].1;
         if !flag(&marker, "pending") && !partly {
-            return Ok(());
+            return Ok(vec![]);
         }
         if let Some(after) = marker.get("after_boot") {
             let (after, now) = (after.as_str().unwrap_or_default(), boot_id(env));
             if after.is_empty() || now.is_empty() || after == now {
-                return Ok(());
+                return Ok(vec![]);
             }
         }
-        let missing = missing.into_iter().filter(|(_, missing)| *missing);
-        let found = missing.filter_map(|(field, _)| Some((field, self.cpu_read(env, field)?)));
-        let found = Vec::from_iter(found);
+        let (mut found, mut unread) = (vec![], vec![]);
+        for (field, _) in missing.into_iter().filter(|(_, missing)| *missing) {
+            match self.cpu_read(env, field) {
+                Ok(now) => found.push((field, now)),
+                Err(why) => unread.push((field, why)),
+            }
+        }
         if found.is_empty() {
-            return Ok(());
+            return Ok(unread);
         }
         marker.retain(|key, _| CPU_FIELDS.contains(&key.as_str()));
         marker.extend(found.into_iter().map(|(field, now)| (field.into(), now)));
-        self.save(&[(BASELINE, &marker)])
+        self.save(&[(BASELINE, &marker)])?;
+        Ok(unread)
     }
 
     /// CPU Boost or EPP as the hardware has it, null when it cannot be changed or policies differ (blocking).
@@ -161,19 +167,19 @@ impl Saved {
         self.cpu_read(env, field).unwrap_or_default()
     }
 
-    /// The same, `None` when it cannot be read.
-    fn cpu_read(&self, env: &Env, field: &str) -> Option<Value> {
-        let (read, now) = match field {
+    /// The same, or why it cannot be read ("" without such a control).
+    fn cpu_read(&self, env: &Env, field: &str) -> Result<Value, String> {
+        let (read, now, why) = match field {
             BOOST => {
                 let boost = Boost::read(&env.root, &*self.io);
-                (boost.available, json!(boost.on))
+                (boost.available, json!(boost.on), boost.error)
             }
             _ => {
                 let epp = Epp::read(&env.root, &*self.io);
-                (epp.available, json!(epp.value))
+                (epp.available, json!(epp.value), epp.error)
             }
         };
-        read.then_some(now)
+        if read { Ok(now) } else { Err(why) }
     }
 
     /// Write CPU Boost or EPP (blocking); `false`: it was so already.
@@ -184,7 +190,14 @@ impl Saved {
         value: &Value,
     ) -> Result<Result<bool, NotWritten>, Error> {
         op.check()?;
-        self.capture_baseline(&op.env)?;
+        let mut unread = self.capture_baseline(&op.env)?.into_iter();
+        if let Some((_, why)) = unread.find(|(unread, _)| *unread == field) {
+            let otherwise = match field {
+                BOOST => "CPU Boost is unsupported",
+                _ => "EPP is unsupported",
+            };
+            return Ok(Err(NotWritten::because(why, otherwise)));
+        }
         Ok(match field {
             BOOST => Boost::write(op, &*self.io, value.as_bool().unwrap_or(true)),
             _ => Epp::write(op, &*self.io, value.as_str().unwrap_or_default()),
@@ -194,7 +207,8 @@ impl Saved {
     /// Give back the CPU controls any choice manages; the choices stay (blocking). Both are tried.
     pub fn release(&self, op: &Op) -> Result<(), Error> {
         let (settings, profiles) = (self.settings()?, self.profiles(PROFILES)?);
-        self.capture_baseline(&op.env)?; // else the defaults below would replace the system's own values
+        // else the defaults below would replace the system's own values; what was never read was never written either
+        let unread = self.capture_baseline(&op.env)?;
         let mut baseline = self.raw(BASELINE)?;
         if flag(&baseline, "pending") {
             baseline.clear();
@@ -214,7 +228,7 @@ impl Saved {
                 let set = |key: &str| choice.get(key).is_some_and(|value| !value.is_null());
                 set(field) || set(&format!("ac_{field}"))
             });
-            if !managed {
+            if !managed || unread.iter().any(|(unread, _)| *unread == field) {
                 continue;
             }
             match self.write_cpu(op, field, &value) {

@@ -338,7 +338,7 @@ pub struct NotWritten {
 }
 
 impl NotWritten {
-    fn because(error: String, otherwise: &str) -> Self {
+    pub fn because(error: String, otherwise: &str) -> Self {
         Self {
             error: match error.is_empty() {
                 true => otherwise.to_owned(),

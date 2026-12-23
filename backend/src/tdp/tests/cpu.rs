@@ -446,6 +446,33 @@ fn a_value_that_could_not_be_read_at_first_is_read_later_and_given_back() {
     });
 }
 
+/// The next read of the baseline would take the plugin's own value for the system's.
+#[test]
+fn a_value_that_could_not_be_read_just_before_the_write_is_not_overwritten() {
+    run(async {
+        let settings = limits("", [15, 25, 30], json!({"cpu_boost_enabled": false}));
+        let file = json!({"settings": settings, "baseline": {"pending": true}});
+        let bench = Bench::new().saved(file);
+        bench.hardware("1", "128");
+        // before the limits and before CPU Boost; the write itself would read it again
+        (bench.state().broken, bench.state().heals) = (Some("cpufreq/boost"), Some(2));
+        let bench = bench.ready().await;
+        assert_eq!(bench.state().heals, Some(0));
+        assert_eq!(
+            bench.state().smu,
+            [15.0, 25.0, 30.0],
+            "the limits do not wait"
+        );
+        assert_eq!(bench.cpu(), "1 128");
+        bench.pass_after(60).await;
+        assert_eq!(bench.cpu(), "0 128");
+        let own = json!({"cpu_boost_enabled": true, "epp": "128"});
+        assert_eq!(bench.file()["baseline"], own);
+        bench.uninstall().await.unwrap();
+        assert_eq!(bench.cpu(), "1 128");
+    });
+}
+
 /// A CPU that is offline keeps its policy folder, but its files cannot be read.
 #[test]
 fn an_offline_policy_is_left_out() {

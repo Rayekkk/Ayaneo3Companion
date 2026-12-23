@@ -80,6 +80,8 @@ struct Behaviour {
     /// From a write that begins like the first on, reads of files with the second in their name fail.
     breaks: Option<(&'static str, &'static str)>,
     broken: Option<&'static str>,
+    /// After so many failed reads they work again.
+    heals: Option<usize>,
     /// What the kernel makes of "default".
     default: &'static str,
     /// Called with each write and each program.
@@ -166,9 +168,12 @@ impl Machine {
 impl Io for Machine {
     fn read(&self, path: &Path) -> io::Result<String> {
         let text = path.to_string_lossy().replace('\\', "/");
-        if self.state().broken.is_some_and(|part| text.contains(part)) {
+        let mut state = self.state();
+        if state.broken.is_some_and(|part| text.contains(part)) && state.heals != Some(0) {
+            state.heals = state.heals.map(|left| left - 1);
             return Err(io::Error::from_raw_os_error(5));
         }
+        drop(state);
         RealIo.read(path)
     }
 
@@ -324,6 +329,7 @@ impl Bench {
                 ignored: vec![],
                 breaks: None,
                 broken: None,
+                heals: None,
                 default: "balance_performance",
                 hook: None,
                 archive: Archive::Offline,
