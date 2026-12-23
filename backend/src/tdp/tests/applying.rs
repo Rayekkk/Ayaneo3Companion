@@ -158,8 +158,9 @@ fn a_refusal_before_any_write_is_told_alone() {
                 ("delete_game_profile", json!(["7"])),
                 ("reapply", json!([])),
             ] {
-                if rpc == "set_game_profile_active" && text == POWERSTATION {
-                    continue; // its CPU settings can be turned off all the same
+                let own = ["set_game_profile_active", "delete_game_profile"].contains(&rpc);
+                if own && text == POWERSTATION {
+                    continue; // a profile can be turned off or deleted all the same
                 }
                 assert_eq!(bench.refusal(rpc, args).await, text, "{rpc}");
             }

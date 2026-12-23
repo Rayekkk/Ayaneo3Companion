@@ -491,19 +491,14 @@ test('deleting a game profile asks first', async () => {
   assert.equal(button(view, 'Delete profile for Game 111'), undefined);
   assert.equal(scopeMenu(view).props.selectedOption, 'global'); h.unmount();
 });
-test('deleting a profile is blocked with the helper reason while RyzenAdj is unavailable', async () => {
+test('a profile is deleted also while nothing sets the limits', async () => {
   const h = mount({ game: 111, responses: { get_caps: ok(noHelper) } }); await ready(h);
-  let view = h.render();
-  const del = button(view, 'Delete profile for Game 111');
-  assert.equal(del.props.disabled, true, 'switching the game to Global settings needs the helper');
-  assert.match(del.props.description, /offline/);
-  assert.equal(count(h, 'delete_game_profile'), 0);
-  h.responses.get_caps = ok(caps);
-  button(view, 'Retry helper download').props.onClick(); await settle(); view = h.render();
-  const enabled = button(view, 'Delete profile for Game 111');
-  assert.equal(enabled.props.disabled, false);
-  assert.equal(enabled.props.description, undefined);
-  h.unmount();
+  const remove = button(h.render(), 'Delete profile for Game 111').props;
+  assert.equal(remove.disabled, false); assert.equal(remove.description, undefined);
+  remove.onClick(); h.modals.at(-1).props.onOK(); await settle();
+  assert.deepEqual(h.calls.filter(c => c.name === 'delete_game_profile').map(c => c.args[0]), ['111']);
+  assert.equal(button(h.render(), 'Delete profile for Game 111'), undefined);
+  assert.equal(cpu(h.render()).props.appId, ''); h.unmount();
 });
 test('confirmations pressed while the panel is hidden still run once', async () => {
   // A confirmation takes focus from the Quick Access menu, so OK arrives while the panel is hidden.

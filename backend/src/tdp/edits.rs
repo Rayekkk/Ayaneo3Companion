@@ -421,16 +421,7 @@ impl Control {
                 self.profile_for(op, &mut state, &mut profiles, app, None)
                     .await?;
             }
-            let runs = flag(&state, "enabled") && now.game == app;
-            if !runs || !self.limitless(op).await? {
-                return self.follow(op, state, profiles, inactive, app, now).await;
-            }
-            // a profile has CPU settings too; its limits follow once something sets them again
-            let cpu = Plan::of(&state, &profiles, now).cpu;
-            self.apply_cpu(op, &cpu).await?;
-            self.save_all(op, state, profiles, inactive).await?;
-            self.inner().pending.get_or_insert("game");
-            Ok(Value::Null)
+            self.follow(op, state, profiles, inactive, app, now).await
         };
         let result = self.change(op, edit).await;
         let event = match on {
@@ -451,10 +442,19 @@ impl Control {
         app: &str,
         now: &Now,
     ) -> Result<Value, Halt> {
-        if flag(&state, "enabled") && now.game == app {
+        let runs = flag(&state, "enabled") && now.game == app;
+        let limitless = runs && self.limitless(op).await?;
+        if limitless {
+            // a profile has CPU settings too; the limits follow once something sets them again
+            let cpu = Plan::of(&state, &profiles, now).cpu;
+            self.apply_cpu(op, &cpu).await?;
+        } else if runs {
             self.apply_edit(op, &mut state, &profiles, now).await?;
         }
         self.save_all(op, state, profiles, inactive).await?;
+        if limitless {
+            self.inner().pending.get_or_insert("game");
+        }
         Ok(Value::Null)
     }
 

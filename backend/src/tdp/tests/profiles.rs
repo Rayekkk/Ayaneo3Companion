@@ -455,6 +455,39 @@ fn a_profile_is_turned_on_and_off_where_nothing_sets_limits() {
     }
 }
 
+/// The game goes on with Global: without RyzenAdj its CPU settings at once, beside PowerStation all of it later.
+#[test]
+fn a_profile_is_deleted_where_nothing_sets_limits() {
+    for powerstation in [false, true] {
+        run(async {
+            let saved = json!({"settings": global(), "game_profiles": {"7": game_with_ac()}});
+            let bench = Bench::new().saved(saved);
+            bench.charger(false);
+            bench.play("7");
+            let bench = bench.ready().await;
+            assert_eq!(bench.cpu(), "1 204");
+            if powerstation {
+                bench.state().services = Some((0, 0, ""));
+            } else {
+                std::fs::remove_file(bench.helper_folder().join("ryzenadj")).unwrap();
+                bench.refusal("reapply", json!([])).await; // it is noticed
+            }
+            bench.wrote();
+
+            bench.call("delete_game_profile", json!(["7"])).await;
+            assert_eq!(bench.file()["game_profiles"], json!({}));
+            assert_eq!(bench.limits(), [""; 0]);
+            if powerstation {
+                assert_eq!(bench.cpu(), "1 204");
+                bench.state().services = Some((1, 0, "inactive\n"));
+                bench.pass_after(90).await;
+                assert_eq!(bench.limits(), ["25/28/35"]);
+            }
+            assert_eq!(bench.cpu(), "0 77");
+        });
+    }
+}
+
 /// CPU Boost and EPP are already as the profile wants them, so nothing was written and nothing was put back.
 #[test]
 fn a_switch_that_wrote_nothing_is_not_told_as_undone() {

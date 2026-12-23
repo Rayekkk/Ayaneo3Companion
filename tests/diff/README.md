@@ -41,7 +41,7 @@ Each with the test that fails on its behaviour, or the case that shows it.
 | An uninstall left the battery without charging when the EC driver was not loaded yet. | The driver is loaded first. | `an_uninstall_ends_a_bypass_also_before_the_driver_is_loaded` |
 | The read of the power limits was kept for 15 s in a loop of 5 s, so a limit the firmware cut after a charger change could stay. | Each look reads anew; a wake gets the same four looks. | `each_pass_sees_the_drift_*`, `a_charger_change_and_a_wake_*` |
 | A refusal before any write said that a rollback had failed. | It says only the reason. | `a_refusal_before_any_write_is_told_alone`, case `tdp-without-the-helper` |
-| A game's profile that was turned off could not be turned on while nothing set the limits, so its CPU Boost and EPP could not be changed. | It is turned on and off for its CPU settings; the limits follow once something sets them. | `a_profile_is_turned_on_and_off_where_nothing_sets_limits`, `tests/tdp.test.cjs` |
+| A running game's profile could not be turned on or off, or deleted, while nothing set the limits, so its CPU Boost and EPP could not be changed. | It is turned on and off, or deleted, for its CPU settings; the limits follow once something sets them. | `a_profile_is_turned_on_and_off_where_nothing_sets_limits`, `a_profile_is_deleted_where_nothing_sets_limits`, `tests/tdp.test.cjs` |
 | The fan's backup was a fork of its guardian. | It is a program of its own. | `the_backup_is_a_program_of_its_own` |
 | A release of a fan left in manual mode that failed half-way was not finished. | It is. | `a_release_at_the_start_that_fails_is_finished` |
 | Any program with the name of a fan controller in its arguments blocked Fan Control. | What runs counts, not what is mentioned. | `a_fan_controller_is_known_by_what_runs_*` |
@@ -115,8 +115,8 @@ Each with the test that fails on its behaviour, or the case that shows it.
 - `tdp-without-the-helper`: without the verified helper a TDP write is refused before asking PowerStation who owns the
   limits, so the case runs three pairs fewer of `busctl`/`systemctl` questions than 1.5.0; the refusal is the same
   `verified ryzenadj is unavailable`.
-  There `set_game_profile_active` for the running game answers `ok: true` instead of that refusal and saves the profile
-  (with its charger fields filled in, and an empty `inactive_game_profiles`).
+  There `set_game_profile_active` and `delete_game_profile` for the running game answer `ok: true` instead of that refusal:
+  the profile is saved, then gone, with an empty `inactive_game_profiles`.
 - `while-starting`: Rust has mostly initialized at the first call (`initializing: false`, full state with version
   2.0.0; about one run in ten still says `true` there, also between two runs of one program), accepts `set_charge_bypass` and writes `settings.json`, its `.last-good`, and EC register 0x1E = 0x55. 1.5.0
   still answered `initializing: true` with only `initializing`, controller defaults, the two module placeholders and
