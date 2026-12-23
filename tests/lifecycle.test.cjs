@@ -391,6 +391,8 @@ test('backend diagnostics, missing capabilities and an unavailable backend repla
     h.respond('get_state', ok({ ...state, ...diagnostic.extra })); await settle();
     const plugin = h.exports.default();  // its updater; its own Content element is not rendered here
     assert.ok(find(h.render(), diagnostic.label ? 'label' : 'title', diagnostic.label ?? diagnostic.title), 'backend diagnostics replace the controls');
+    if (diagnostic.title === 'Some settings are damaged') assert.equal(find(h.render(), 'label', 'Settings require attention').props.description,
+      'Invalid settings JSON; restore backup. TDP and Fan Control have settings of their own and are not affected by this.');
     assert.equal(Boolean(find(h.render(), 'title', 'Updates')), Boolean(diagnostic.extra.settings_error || diagnostic.extra.startup_error),
       'a plugin that did not start keeps its updater');
     h.unmount(); plugin.onDismount();
