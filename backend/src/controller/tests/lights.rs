@@ -509,8 +509,8 @@ fn a_controller_that_does_not_answer_is_asked_less_and_less_then_brought_back() 
     assert_eq!(console.state("tm_guard_status"), "Monitoring");
 }
 
-/// The order of a reset and a change of colour is that of the controller's lock: 1.5.0 wrote the colours of before the
-/// reset over the new ones.
+/// The order of a reset and a change of colour is that of the controller's lock: the reset never writes the colours of
+/// before it over the new ones.
 #[test]
 fn a_colour_changed_during_a_reset_stays() {
     run(async {

@@ -2,7 +2,7 @@
 
 All notable changes to AYANEO 3 Companion, newest first.
 
-## [2.0.0] - 2026-12-20
+## [2.0.0] - Unreleased
 
 ### ✨ Added
 
@@ -14,7 +14,7 @@ All notable changes to AYANEO 3 Companion, newest first.
 
 **Plugin**
 - The whole backend is rewritten as a native program; settings and files of 1.x are kept.
-- All parts start at once, so the panel is ready within moments also without a network.
+- All parts start at once, so the panel is ready sooner after a start.
 - The message of an unexpected error no longer names an internal error type.
 - The plugin is now released under GPL-3.0-or-later with additional terms.
 
@@ -42,9 +42,8 @@ All notable changes to AYANEO 3 Companion, newest first.
 - **Reset Magic Modules** also works right after an eject.
 - A TM press no longer shows Steam a second controller while **TM Guard** switches back, and the controller works
   again after about five seconds instead of nine: the controller loses its power only when the D-pad was held.
-- Ejecting modules, resetting them or fixing the key binding keeps the controller's own lighting when you never chose
-  one; if the controller does not report its lighting, the action is refused.
-- A lighting color changed while a module resets is kept instead of being overwritten when the reset finishes.
+- Until you choose a lighting here, ejecting or resetting modules and fixing the key binding keep one set elsewhere
+  exactly, also one the panel cannot show; if the controller does not report it, the action is refused.
 - Uninstalling gives the original **FF Gain** back also when the controller does not answer.
 
 **TDP**
@@ -86,9 +85,6 @@ All notable changes to AYANEO 3 Companion, newest first.
 **Display**
 - Updating the plugin with the OLED fix on no longer asks for a Gaming Mode restart when gamescope already uses the
   same definition.
-- The HDR brightness is corrected also when the display data could not be read at the first try.
-- Restarting Gaming Mode or changing the EDID now requires AYANEO 3 and a known Gaming Mode user; otherwise it is
-  refused.
 
 **Battery**
 - Uninstalling turns **Bypass charging** off also when the driver it needs was not loaded yet.
