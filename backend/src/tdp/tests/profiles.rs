@@ -958,6 +958,14 @@ fn own_limits_outlive_a_preset() {
             .await;
         let profile = bench.call("get_game_profile", json!(["7"])).await;
         assert_eq!(own(&profile["profile"]), nothing, "a game has its own");
+        // the charger half as "This game + charger" makes it: the same limits, without a name
+        for (watts, preset) in [([9, 10, 11], ""), (SILENT, "silent")] {
+            let [spl, sppt, fppt] = watts.map(|w| w * 1000);
+            let args = json!(["7", spl, sppt, fppt, true, preset, false]);
+            bench.call("set_game_ac_profile", args).await;
+        }
+        let profile = bench.call("get_game_profile", json!(["7"])).await;
+        assert_eq!(own(&profile["ac_profile"]), watts([9, 10, 11]));
         bench.call("apply_tdp", new("7", SILENT, "silent")).await;
         for (args, preset) in [([13, 14, 15], "custom"), ([30, 43, 45], "performance")] {
             let [spl, sppt, fppt] = args.map(|w| w * 1000);

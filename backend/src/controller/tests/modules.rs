@@ -212,9 +212,11 @@ fn a_controller_away_on_purpose_is_no_failure() {
         console.root.write(MODULES, "left\n");
         console.run_for(5);
         assert_eq!(console.state("controller_error"), "");
-        // both are in again and it does not answer
+        // both are in again: it takes a moment, and only later it is one that does not come back
         console.root.write(MODULES, "both\n");
         console.run_for(5);
+        assert_eq!(console.state("controller_error"), "");
+        console.run_for(30);
         assert_eq!(
             console.state("controller_error"),
             "AYANEO vendor HID interface not found"

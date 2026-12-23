@@ -288,9 +288,11 @@ impl Session<'_> {
                 let wait = if soon { Duration::ZERO } else { RETRY };
                 self.memory.timing.node = self.now() + wait;
                 self.memory.identified = false;
+                // it just got its power back: that takes a moment and is no failure
+                let coming = self.memory.tm.recent(self.now());
                 self.publish(|state| {
                     state.supported = Some(false);
-                    state.error = shown(error);
+                    state.error = if coming { String::new() } else { shown(error) };
                     state.slots = Some([Slot::Unavailable; 2]);
                 });
             }

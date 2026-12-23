@@ -24,7 +24,8 @@ All notable changes to AYANEO 3 Companion, newest first.
 - **Stick lights** is the new name of **Enable LED control**. It brings back the last mode also after a restart, and
   gives lights that were off before Companion a color. Rainbow no longer shows color controls it does not use.
 - Changing only **FF Gain** no longer takes over the lighting and the vibration strength.
-- After an eject the pages say what to do instead of reporting a failure.
+- After an eject the pages say what to do instead of reporting a failure, also in the seconds in which the controller
+  comes back.
 - Clearer texts for **TM Guard**, **Fix key binding**, **Reset settings** and the system's own controller driver.
 
 **Fan Control**
