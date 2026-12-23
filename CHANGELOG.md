@@ -32,69 +32,52 @@ All notable changes to AYANEO 3 Companion, newest first.
 ### 🐛 Fixed
 
 **Settings**
-- A damaged settings file stops only the modules that use it: a damaged fan settings file still shows the live fan
-  readings, and only saving a curve or turning Fan Control on waits.
+- A damaged settings file stops only the modules that use it: with damaged fan settings the live fan readings stay,
+  and only saving a curve or turning Fan Control on waits.
 
 **Controller**
-- Updating the plugin no longer rewrites LC1 and RC1 when **Fix key binding** was never used.
-- LC1 and RC1 work again after TM mode also when Decky restarts right after it, or when TM Guard is off.
-- The controller no longer stays without power when the plugin stops after an eject.
-- **Reset Magic Modules** also works right after an eject.
+- LC1 and RC1 work again after TM mode also when Decky restarts right after it, or when **TM Guard** is off.
 - A TM press no longer shows Steam a second controller while **TM Guard** switches back, and the controller works
-  again after about five seconds instead of nine: the controller loses its power only when the D-pad was held.
-- Until you choose a lighting here, ejecting or resetting modules and fixing the key binding keep one set elsewhere
-  exactly, also one the panel cannot show; if the controller does not report it, the action is refused.
-- Uninstalling gives the original **FF Gain** back also when the controller does not answer.
+  again after about five seconds instead of nine, unless the D-pad was held.
+- After an eject, **Reset Magic Modules** works right away, and the controller no longer stays without power when the
+  plugin stops.
+- Ejecting or resetting modules and fixing the key binding keep lighting set elsewhere exactly until you choose one
+  here, also one the panel cannot show; if the controller does not report it, the action is refused.
 
 **TDP**
-- A limit the firmware lowers some seconds after a charger change or a wake is corrected at once where
-  `ryzenadj --info` works: every check reads the limits anew instead of reusing a reading from up to 15 seconds ago.
-- Limits that the firmware lowered are set again until it works. After three failed tries, or a failed last try after
-  a charger change, they could stay lowered until the next change.
-- A change refused before anything was written (for example without the `ryzenadj` helper) gives only the reason
-  instead of also reporting a failed rollback.
-- Editing the charger settings shows the charger's preset, note and Custom limits instead of the battery's; each
-  power source keeps its own selection.
-- A failed preset no longer discards an unsaved Custom draft; it is dropped only once a preset really replaces it.
-- Turning **Separate boost limits** off shows the saved limits instead of an unsaved Custom draft.
-- While PowerStation runs or `ryzenadj` is missing, **Settings for** a game turns its own profile on and off again, so
-  its CPU Boost and energy preference can be changed, and the profile of the running game can be deleted.
+- Limits the firmware lowers, for example after a charger change or a wake, no longer stay lowered: a failed correction
+  is tried again until it works, and where `ryzenadj --info` works they are corrected at once.
+- While PowerStation runs or `ryzenadj` is missing, a game's own profile can be turned on and off, for its CPU Boost and
+  energy preference, or deleted, and a refused change no longer also reports a failed rollback.
+- The charger settings show the charger's own preset, note and Custom limits. A failed preset keeps an unsaved Custom
+  draft, and turning **Separate boost limits** off shows the saved limits instead of the draft.
 - TDP presets, **Apply**, **Separate boost limits** and profile deletion are disabled while a CPU Boost or energy
   preference change is still being saved.
-- A report of the running game that never got an answer no longer stops the later ones, so each game gets its own
-  limits.
+- Each game gets its own limits also after a report of the running game never got an answer.
 
 **Fan Control**
+- A fan left at a fixed speed, even stopped, by a crash, an earlier session or another tool is given back also when a
+  temperature cannot be read, Fan Control is off or the plugin is removed. A failed release is tried again.
+- After a crash, once the firmware is seen to control the fan again, the next start of the plugin no longer resets a
+  speed that another fan tool set later.
+- Fan Control is no longer turned off for good when its process ends during a start, nor blocked by a program that only
+  mentions a fan controller, such as a log viewer; `python -m hhd` is now recognised too.
 - A fan reading that fails says **Fan reading unavailable** with the reason. **Another app controls the fan** is shown
   when a fan program runs, or when the fan has a manual speed while Fan Control is off.
-- Releasing a fan that an earlier session or tool left in manual mode is now finished even if the release fails
-  half-way, so the fan cannot stay at a fixed speed.
-- Such a fan is also given back when a temperature cannot be read at that moment, also with Fan Control off and when
-  the plugin is removed. Before, it could stay at the old speed, even stopped.
-- The same goes for turning Fan Control off right after a crash and for a change that fails because of one; a release
-  that does not work at once is tried again for almost a minute.
-- After a crash, once the firmware is seen to control the fan again, a speed that another fan tool sets later is left
-  alone. Before, the next start of the plugin could reset it.
-- A fan process that ends while Fan Control is starting is started again; it could turn Fan Control off for good.
-- Fan Control is blocked only by a fan controller that is actually running, not by a program that merely mentions one
-  in its arguments, such as a log viewer or `systemctl status`; `python -m hhd` is now recognised too.
-- An unsaved curve can always be saved unless that same curve was changed elsewhere; an error of the fan or a change of
-  another curve no longer blocks it.
-- Turning **Assign curves to TDP presets** off discards unsaved drafts of the preset curves; only the global curve's
-  draft is kept.
-
-**Display**
-- Updating the plugin with the OLED fix on no longer asks for a Gaming Mode restart when gamescope already uses the
-  same definition.
-
-**Battery**
-- Uninstalling turns **Bypass charging** off also when the driver it needs was not loaded yet.
+- An unsaved curve can always be saved unless that same curve was changed elsewhere. Turning **Assign curves to TDP
+  presets** off discards the unsaved drafts of the preset curves and keeps the global one.
 
 **Audio**
 - Loading the speaker tuning in the background never cuts the sound of a game.
-- After calibration the normal speaker firmware is loaded again until both amplifiers report it, even while sound
-  plays, so they cannot stay on the calibration firmware, which does not protect them.
+- The speakers no longer stay on the calibration firmware, which does not protect them: the normal one is loaded again
+  after a calibration, even while sound plays, until both amplifiers report it, and when you turn the tuning off.
 - A calibration that was saved is no longer reported as failed when only the cleanup after it failed.
+
+**Update and uninstall**
+- An update no longer rewrites LC1 and RC1 when **Fix key binding** was never used, nor asks for a Gaming Mode restart
+  for the OLED fix when gamescope already uses the same definition.
+- Uninstalling gives the original **FF Gain** back also when the controller does not answer, and turns **Bypass
+  charging** off also when the driver it needs was not loaded yet.
 
 **Panel**
 - On the Steam client of December 2026 the lighting sliders show their colors again, the TDP page hears about a wake
