@@ -71,9 +71,13 @@ impl Saved {
 
     /// A key as it is in the file, to put back.
     pub fn raw(&self, key: &str) -> Result<Object, Error> {
-        Ok(match self.usable()?.get(key)? {
+        let store = self.usable()?;
+        let has = |key| Ok::<_, Error>(store.get(key)?.is_some_and(|value| !value.is_null()));
+        Ok(match store.get(key)? {
             Some(Value::Object(value)) => value,
-            _ if key == SETTINGS => limits::defaults(),
+            _ if key == SETTINGS => {
+                limits::defaults(!has(SETTINGS)? && !has(PROFILES)? && !has(INACTIVE)?)
+            }
             _ => Object::new(),
         })
     }

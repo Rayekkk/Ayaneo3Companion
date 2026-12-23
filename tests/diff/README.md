@@ -59,6 +59,12 @@ Each with the test that fails on its behaviour, or the case that shows it.
 | The panel reported no further game after a report without an answer. | It gives up after 20 s. | `tests/tdp.test.cjs` |
 | The restart of Gaming Mode and the change of the EDID did not ask for the console. | They do. | `another_console_or_no_user_gets_nothing` |
 
+## Behaviour that is changed on purpose
+
+| What 1.5.0 does | Now | Test |
+|---|---|---|
+| TDP control is on after the installation and sets Balanced at once. | It is off until it is turned on; where 1.5.0 or 1.2.x saved anything, also only a game's profile, it stays on. | `tdp_starts_off_only_where_nothing_was_saved` |
+
 ## Differences that are intended
 
 - The backend reports version `2.0.0` (`get_version`, `get_state` and the state every change returns). `reset_settings`

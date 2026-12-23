@@ -497,7 +497,7 @@ fn every_read_answers_before_the_start_and_on_another_console() {
     let only = "TDP control is available only on the AYANEO 3.";
     for (model, error) in [("AYANEO 3", ""), ("AYANEO 2S", only)] {
         run(async {
-            let bench = Bench::new();
+            let bench = Bench::new().fresh();
             bench.root.write("sys/class/dmi/id/product_name", model);
             let ready = bench.call("is_ready", json!([])).await;
             assert_eq!(
@@ -507,7 +507,7 @@ fn every_read_answers_before_the_start_and_on_another_console() {
             let settings = bench.call("get_settings", json!([])).await;
             assert_eq!(mw(&settings, ""), [15, 25, 30]);
             assert_eq!(settings["running"]["preset"], "balanced");
-            assert_eq!(settings["enabled"], true);
+            assert_eq!(settings["enabled"], false);
             let caps = bench.call("get_caps", json!([])).await;
             assert_eq!(caps["tdp_available"], false);
             assert_eq!(caps["helper_retry_available"], error.is_empty());

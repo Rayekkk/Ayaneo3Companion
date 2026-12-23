@@ -27,6 +27,7 @@ All notable changes to AYANEO 3 Companion, newest first.
   started, instead of switching on and off.
 
 **TDP**
+- On a new installation TDP control is off until you turn it on. Existing installations keep their setting.
 - A download of `ryzenadj` that failed is tried again by itself.
 
 ### 🐛 Fixed

@@ -272,7 +272,7 @@ struct Bench {
 }
 
 impl Bench {
-    /// On the charger, RyzenAdj there, its limits readable, nothing saved, CPU Boost off and EPP 77.
+    /// On the charger, RyzenAdj there, its limits readable, only TDP turned on, CPU Boost off and EPP 77.
     fn new() -> Self {
         let root = Scratch::ayaneo3();
         root.write("proc/sys/kernel/random/boot_id", "boot-1");
@@ -293,7 +293,13 @@ impl Bench {
         }
         let bench = Self::over(root);
         bench.hardware("0", "77");
-        bench
+        bench.saved(json!({"settings": {"enabled": true}, "baseline": {"pending": true}}))
+    }
+
+    /// With nothing saved, as after an installation.
+    fn fresh(self) -> Self {
+        std::fs::remove_file(self.root.0.join(FILE)).unwrap();
+        self
     }
 
     /// The plugin started anew over the files of an earlier run.

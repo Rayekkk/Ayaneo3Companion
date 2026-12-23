@@ -375,7 +375,7 @@ fn what_1_2_saved_is_taken_over_once() {
         bench.unload().await;
     };
     run(async {
-        let bench = Bench::new();
+        let bench = Bench::new().fresh();
         bench.root.write("settings/settings.json", old.to_string());
         start(&bench).await;
         let file = bench.file();
@@ -412,7 +412,7 @@ fn what_1_2_saved_is_taken_over_once() {
     });
     run(async {
         // damaged, and what can be read of its copy is not taken for the user's choice
-        let bench = Bench::new();
+        let bench = Bench::new().fresh();
         bench
             .root
             .write("settings/settings.json", &old.to_string()[..40]);
@@ -465,6 +465,8 @@ fn lost_settings_can_be_given_up_and_the_system_is_read_after_a_boot_only() {
         assert_eq!(ready, expected);
         let settings = bench.call("get_settings", json!([])).await;
         assert_eq!(settings["spl"], 15000);
+        assert_eq!(settings["enabled"], false, "as after an installation");
+        assert_eq!(bench.wrote(), [""; 0]);
         let error = reset().await.unwrap_err();
         assert_eq!(error.message(), crate::core::NOTHING_LOST);
     });
@@ -612,7 +614,7 @@ fn partly_saved_1_2_settings_are_taken_over() {
             "tdp": {"spl": 30, "sppt": 32, "fppt": 35},
             "tdp_preset": "Performance",
         });
-        let bench = Bench::new();
+        let bench = Bench::new().fresh();
         bench.root.write("settings/settings.json", old.to_string());
         bench.env.saved.load();
         bench.start().await.unwrap();
@@ -626,7 +628,7 @@ fn partly_saved_1_2_settings_are_taken_over() {
     run(async {
         // only the CPU Boost choice
         let old = json!({"cpu_boost": false});
-        let bench = Bench::new();
+        let bench = Bench::new().fresh();
         bench.root.write("settings/settings.json", old.to_string());
         bench.env.saved.load();
         bench.start().await.unwrap();
@@ -634,6 +636,7 @@ fn partly_saved_1_2_settings_are_taken_over() {
         let file = bench.file();
         assert_eq!(file["settings"]["cpu_boost_enabled"], false);
         assert_eq!(mw(&file["settings"], ""), [15, 25, 30]);
+        assert_eq!(file["settings"]["enabled"], true, "1.2 was on");
         let rest: Value = serde_json::from_str(&bench.root.read("settings/settings.json")).unwrap();
         assert_eq!(rest, json!({}), "the old keys are taken away");
     });
@@ -642,7 +645,7 @@ fn partly_saved_1_2_settings_are_taken_over() {
         let old = json!({
             "game_profiles": {"100": {"spl": 8, "sppt": 10, "fppt": 12, "preset": "Low power"}},
         });
-        let bench = Bench::new();
+        let bench = Bench::new().fresh();
         bench.root.write("settings/settings.json", old.to_string());
         bench.env.saved.load();
         bench.start().await.unwrap();
@@ -651,6 +654,7 @@ fn partly_saved_1_2_settings_are_taken_over() {
         let profile = &file["game_profiles"]["100"];
         assert_eq!(mw(profile, ""), [10, 15, 20]);
         assert_eq!(profile["preset"], "silent");
+        assert_eq!(file["settings"]["enabled"], true, "1.2 was on");
         let rest: Value = serde_json::from_str(&bench.root.read("settings/settings.json")).unwrap();
         assert_eq!(rest, json!({}), "the old keys are taken away");
     });
@@ -752,5 +756,50 @@ fn a_write_that_works_ends_the_wait_after_the_failed_ones() {
         bench.after(10.0).await;
         assert_eq!(bench.state().smu[0], 30.0);
         bench.unload().await;
+    });
+}
+
+/// A new installation leaves the console alone. Everything 1.5.0 saved, also only a game's profile, was with TDP on.
+#[test]
+fn tdp_starts_off_only_where_nothing_was_saved() {
+    run(async {
+        let bench = Bench::new().fresh().ready().await;
+        assert_eq!(bench.wrote(), [""; 0]);
+        let state = bench.call("get_settings", json!([])).await;
+        assert_eq!(state["enabled"], false);
+        bench.play("7");
+        bench.pass_after(5).await;
+        assert_eq!(bench.state().smu, [15.0, 25.0, 30.0]);
+        assert_eq!(bench.wrote(), [""; 0]);
+        // a choice for the CPU does not turn it on
+        bench
+            .call("set_epp", json!(["power", "", false, null, false]))
+            .await;
+        assert_eq!(bench.file()["settings"]["enabled"], false);
+        bench.play("");
+        bench.call("set_plugin_enabled", json!([true])).await;
+        assert_eq!(bench.limits(), ["15/25/30"]);
+
+        let profile = json!({"7": limits("", [10, 15, 20], json!({"preset": "silent"}))});
+        let balanced = limits("", [15, 25, 30], json!({"active_preset": "balanced"}));
+        for file in [
+            json!({"settings": {}}),
+            json!({"settings": balanced}),
+            json!({"game_profiles": profile}),
+            json!({"inactive_game_profiles": profile}),
+        ] {
+            let bench = Bench::new().saved(file.clone());
+            bench.state().smu = [9.0, 9.0, 9.0];
+            let bench = bench.ready().await;
+            let state = bench.call("get_settings", json!([])).await;
+            assert_eq!(state["enabled"], true, "{file}");
+            assert_eq!(bench.state().smu, [15.0, 25.0, 30.0], "{file}");
+        }
+        let off = json!({"settings": {"enabled": false}, "game_profiles": profile});
+        let bench = Bench::new().saved(off).ready().await;
+        assert_eq!(
+            bench.call("get_settings", json!([])).await["enabled"],
+            false
+        );
     });
 }

@@ -160,10 +160,11 @@ fn valid_cpu(from: &mut Object, prefix: &str) {
     }
 }
 
-pub fn defaults() -> Object {
+/// Where a fresh install starts, off until it is turned on. A 1.5.0 that only saved game profiles was on.
+pub fn defaults(fresh: bool) -> Object {
     let mut state = Object::new();
     put(&mut state, "", BALANCED);
-    state.insert("enabled".into(), json!(true));
+    state.insert("enabled".into(), json!(!fresh));
     state.extend(CPU_FIELDS.map(|field| (field.to_owned(), Value::Null)));
     state
 }
@@ -382,7 +383,7 @@ pub fn from_1_2(old: &Object) -> Option<(Object, Object)> {
     if global.is_none() && boost.is_none() && games.is_empty() {
         return None;
     }
-    let mut state = defaults();
+    let mut state = defaults(false);
     if let Some((target, name)) = global {
         put(&mut state, "", target);
         state.insert("active_preset".into(), json!(name));

@@ -31,7 +31,7 @@ export const TdpPage: FC<{ visible?: boolean; guardLeave?: (check: (() => string
     if (!s.settingsLost) return placeholder;
     // The dialog hides the panel, so the outcome is a toast.
     const reset = () => confirmAction("Reset TDP settings?",
-      "Power limits, CPU settings and game profiles return to their defaults. The damaged file stays in the settings folder.",
+      "Power limits, CPU settings and game profiles return to their defaults, and TDP control stays off until you turn it on. The damaged file stays in the settings folder.",
       "Reset", () => void settle(resetTdpSettings()).then(result => {
         notify("TDP", result.ok ? "TDP settings were reset." : result.error || "TDP settings could not be reset.");
         void initialize();
