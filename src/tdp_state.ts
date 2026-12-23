@@ -107,6 +107,8 @@ export const useTdpState = (tabShown: boolean) => {
     return pageMountedRef.current && current.appId === scope.appId && current.revision === scope.revision;
   };
   const renderScope = captureScope();
+  /** Whether the game is still the one this page was drawn for. */
+  const sameGame = () => scopeCurrent(renderScope);
   const beginOperation = (requiresTdp = true, requiresProfile = true) => {
     if (!scopeCurrent(renderScope)) return null;
     if (requiresProfile && (!profileReadyRef.current || !scopeCurrent(profileReadyRef.current))) return null;
@@ -493,7 +495,7 @@ export const useTdpState = (tabShown: boolean) => {
     setGlobalProfile, advancedTdpControl, setAdvancedTdpControl, savedPreset,
     running, setSavedPreset, savedAcPreset, setSavedAcPreset, operationLoading, profilePending, setProfilePending,
     profileError, setProfileError, setProfileAttempt, loading, cpuBusy, setDirty, dirty, dirtyRef, draftBaseRef,
-    setFailure, details, setDetails, cpuNote, setCpuNote, info, cpuBusyOwnersRef, onCpuBusyChange, beginOperation,
+    setFailure, details, setDetails, cpuNote, setCpuNote, info, cpuBusyOwnersRef, onCpuBusyChange, sameGame, beginOperation,
     operationCurrent, finishOperation, readCaps, adoptCaps, caps, active, setActive, clearDraft, done,
     showError, failureFor, showGameProfile, adoptGlobalSettings, capsNow };
 };

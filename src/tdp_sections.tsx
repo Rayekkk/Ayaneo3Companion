@@ -41,7 +41,7 @@ export const noticeSection = (s: TdpState) => {
 };
 
 export const powerSection = (s: TdpState) => {
-  const { beginOperation, operationCurrent, finishOperation, done, showError, failureFor, clearDraft, dirtyRef,
+  const { sameGame, beginOperation, operationCurrent, finishOperation, done, showError, failureFor, clearDraft, dirtyRef,
     draftBaseRef, setDirty, preset, setBatteryPreset, setAcPreset, tuning, setTuning, acTuning, setAcTuning, active, setActive,
     advancedTdpControl, caps, minW, presets, editingAc, setEditingAc, perGame, setPerGame, game,
     acSeparate, setAcSeparate, acOnline, tdpAvailable, enabled, setEnabled, setSavedPreset, savedPreset,
@@ -51,6 +51,7 @@ export const powerSection = (s: TdpState) => {
   /** Run `proceed` now, or after confirming that the unsaved Custom limits are dropped. */
   const askDiscard = (proceed: () => void) => {
     const discard = () => {
+      if (!sameGame()) return; // it changed under the question, and its draft is gone already
       const base = draftBaseRef.current;
       if (base) (base.ac ? setAcTuning : setTuning)(base.tuning);
       if (base?.preset) (base.ac ? setAcPreset : setBatteryPreset)(base.preset);

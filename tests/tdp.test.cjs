@@ -637,6 +637,24 @@ test('Custom that was not applied gives way to the running preset, also without 
     assert.equal(presetButton(h.render(), key).props.children, shown); h.unmount();
   }
 });
+test('Discard confirmed after the game changed leaves the page of the next game alone', async () => {
+  const silent = { spl: 10, sppt: 15, fppt: 20 };
+  const split = separateProfile(silent, 'silent', { spl: 15, sppt: 25, fppt: 30 }, 'balanced');
+  const h = mount({ game: 222, responses: { get_game_profile: app => ok(app === '222' ? split : { ...split, ac_separate: false }) } });
+  await ready(h);
+  pickPreset(h, 'custom'); await settle();
+  field(h.render(), 'Sustained power · 10 W').props.onChange(12);
+  field(h.render(), 'Edit settings for').props.onChange({ data: 'charger' });
+  await h.game(111); await ready(h);
+  pickPreset(h, 'custom'); await settle();
+  field(h.render(), 'Sustained power · 10 W').props.onChange(14); h.render();
+  h.modals.at(-1).props.onOK(); await settle();
+  assert.ok(field(h.render(), 'Sustained power · 14 W'), 'its own draft stays');
+  pickPreset(h, 'performance'); await settle();
+  assert.equal(count(h, 'set_game_ac_profile'), 0);
+  assert.equal(h.calls.findLast(c => c.name === 'apply_tdp').args[3], '111');
+  h.unmount();
+});
 test('turning Separate boost limits off shows the saved limits, not the unsaved Custom draft', async () => {
   let saved = { enabled: true, spl: 18000, sppt: 24000, fppt: 31000, active_preset: 'custom', advanced_tdp_control: true };
   const h = mount({ responses: {

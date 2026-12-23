@@ -269,6 +269,30 @@ fn limits_that_ryzenadj_refuses_are_not_named_as_held() {
     });
 }
 
+/// A write that works makes the new limits the ones that are named, also when the SMU then holds others.
+#[test]
+fn a_games_limits_that_are_not_kept_are_named_and_told_as_not_held() {
+    run(async {
+        let mut saved = performance();
+        saved["game_profiles"] =
+            json!({"7": limits("", [10, 15, 20], json!({"preset": "silent"}))});
+        let bench = Bench::new().saved(saved).ready().await;
+        let machine = bench.machine.clone();
+        bench.state().hook = Some(Box::new(move |what| {
+            if what.ends_with("--info") {
+                machine.state().smu = [25.0, 30.0, 35.0];
+            }
+        }));
+        bench.play("7");
+        for _ in 0..5 {
+            bench.pass_after(5).await;
+        }
+        let running = &bench.call("get_settings", json!([])).await["running"];
+        let expected = json!({"spl": 10, "sppt": 15, "fppt": 20, "preset": "silent", "game": true, "held": false});
+        assert_eq!(running, &expected);
+    });
+}
+
 /// The user sets the same limits again: that they were not kept before says nothing about them now.
 #[test]
 fn limits_the_smu_does_not_keep_are_held_again_with_the_next_write() {
