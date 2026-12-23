@@ -174,7 +174,11 @@ fn what_the_controller_had_survives_a_change_that_could_not_be_taken_back() {
             console.call(rpc, arg).await.unwrap();
             let saved = console.settings();
             assert_eq!(saved["controller_baseline"], found().json(), "{case}");
-            assert_eq!(saved["controller"]["color"], found().json()["color"]);
+            let chosen = match rpc {
+                "set_controller" => found().json()["color"].clone(),
+                _ => Value::Null,
+            };
+            assert_eq!(saved["controller"]["color"], chosen, "{case}");
             let end = console.op(Kind::Cleanup);
             console.controller.uninstall(end).await.unwrap();
             assert!(console.shows(&found()), "{case}");
@@ -375,7 +379,7 @@ fn an_uninstall_gives_the_gain_back_whatever_the_controller_says() {
 }
 
 #[test]
-fn a_gain_chosen_first_keeps_the_lights_as_found() {
+fn a_gain_chosen_first_chooses_nothing_else() {
     run(async {
         let console = Console::new();
         console
@@ -383,11 +387,16 @@ fn a_gain_chosen_first_keeps_the_lights_as_found() {
             .await
             .unwrap();
         assert_eq!(console.gain(), Some(65535));
-        assert_eq!(console.sent(), ["check"]);
-        assert_eq!(
-            console.settings(),
-            json!({"controller": found().json(), "controller_baseline": found().json()})
-        );
+        assert_eq!(console.sent(), [""; 0]);
+        assert_eq!(console.settings(), json!({"controller": {"ff_gain": 100}}));
+        // once the lights are chosen, a gain keeps them
+        let color = json!({"color": "ff0000"});
+        console.call("set_controller", color).await.unwrap();
+        console.call("set_vibration_gain", json!(40)).await.unwrap();
+        let saved = console.settings();
+        assert_eq!(saved["controller"]["color"], "ff0000");
+        assert_eq!(saved["controller"]["ff_gain"], 40);
+        assert_eq!(saved["controller_baseline"], found().json());
     });
 }
 

@@ -17,8 +17,9 @@ const formatDuration = (seconds: number): string => {
   return remainder ? `${hours} hr ${remainder} min` : `${hours} hr`;
 };
 const vibrationLevels: Vibration[] = ["off", "low", "medium", "high"];
-const controllerUnavailable = (state: State) =>
-  state.controller_error ? infoRow("Controller control unavailable", state.controller_error) : null;
+export const controllerUnavailable = (state: State) =>
+  state.controller_error ? infoRow("Controller control unavailable", state.controller_error)
+    : state.controller_supported === false ? infoRow("Controller disconnected", "Insert both modules. If they are already in, press Reset on the Magic Modules page on the touchscreen.") : null;
 
 export const VibrationPage: FC<{
   state: State;
@@ -73,14 +74,15 @@ export const MagicModulesPage: FC<{
   onEject(side: "left" | "right" | "both"): void;
   onReset(): void;
 }> = ({ state, busy, pending, onEject, onReset }) => <>
-  {controllerUnavailable(state)}
+  {state.controller_error && controllerUnavailable(state)}
   <PanelSection title="Installed modules">
     {infoRow(`Left · ${state.module_left.label}`, [state.module_left.layout, moduleId(state.module_left.code)].filter(Boolean).join(" · "))}
     {infoRow(`Right · ${state.module_right.label}`, [state.module_right.layout, moduleId(state.module_right.code)].filter(Boolean).join(" · "))}
   </PanelSection>
   <PanelSection title="Controller eject">
     {infoRow(state.modules_reconnecting ? "Waiting for both modules" : state.modules_connected ? "Both modules connected" : "Module disconnected",
-      "After ejection, insert both modules to initialize the controller again.")}
+      state.modules_reconnecting ? "Insert both modules. If they are already in, press Reset below on the touchscreen."
+        : "After ejection, insert both modules to initialize the controller again.")}
     {(["left", "right", "both"] as const).map(side => <StackedAction key={side} title={`Eject ${side}`} description={side === "both" ? "Release both controller modules." : `Release the ${side} controller module.`} disabled={busy || state.modules_reconnecting || !state.module_eject_supported} onClick={() => onEject(side)}>{pending ? <Spinner /> : "Eject"}</StackedAction>)}
   </PanelSection>
   <PanelSection title="Recovery">
@@ -118,8 +120,8 @@ export const ButtonsPage: FC<{
   onTmGuard(enabled: boolean): void;
 }> = ({ state, busy, onButtonFix, onTmGuard }) => <PanelSection title="Controller buttons">
   {controllerUnavailable(state)}
-  <PanelSectionRow><ToggleField label="Fix key binding" description="Make LC1/RC1 work next to LC/RC as four separate buttons. Menu/QAM variants are detected automatically." checked={state.button_fix_installed} disabled={busy || state.controller_supported === false} onChange={onButtonFix} /></PanelSectionRow>
-  <PanelSectionRow><ToggleField label="TM Guard" description="Return the controller to custom gamepad mode after an accidental TM press. The controller is off for about two seconds while it does." checked={state.tm_guard_enabled} disabled={busy} onChange={onTmGuard} /></PanelSectionRow>
+  <PanelSectionRow><ToggleField label="Fix key binding" description="Make LC1/RC1 work next to LC/RC as four separate buttons. Menu/QAM variants are detected automatically. The controller briefly disconnects while this changes." checked={state.button_fix_installed} disabled={busy || state.controller_supported === false} onChange={onButtonFix} /></PanelSectionRow>
+  <PanelSectionRow><ToggleField label="TM Guard" description="Return the controller to gamepad mode after an accidental TM press. It does not respond for about five seconds meanwhile." checked={state.tm_guard_enabled} disabled={busy} onChange={onTmGuard} /></PanelSectionRow>
   {infoRow(state.tm_guard_status, state.tm_guard_recoveries ? `Recovered ${state.tm_guard_recoveries} TM mode change${state.tm_guard_recoveries === 1 ? "" : "s"} since plugin start.` : "The physical TM button remains available when TM Guard is disabled.")}
 </PanelSection>;
 

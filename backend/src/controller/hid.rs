@@ -128,8 +128,7 @@ pub fn find(root: &Root) -> Result<Node, Error> {
         }
         if kernel_driver(&device) {
             return Err(Error::refusal(
-                "kernel hid-ayaneo is active; direct controller commands are disabled to prevent conflicting HID \
-                 transactions",
+                "The system's own driver controls the controller. Only FF Gain works here.",
             ));
         }
         return Ok(Node { path, token });

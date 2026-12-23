@@ -21,6 +21,11 @@ All notable changes to AYANEO 3 Companion, newest first.
 **Controller**
 - A healthy controller is asked for its state every 5 seconds instead of twice a second; a new device node, a held
   arrow key, a wake or a switch asks at once.
+- **Stick lights** is the new name of **Enable LED control**. It brings back the last mode also after a restart, and
+  gives lights that were off before Companion a colour. Rainbow no longer shows color controls it does not use.
+- Changing only **FF Gain** no longer takes over the lighting and the vibration strength.
+- After an eject the pages say what to do instead of reporting a failure.
+- Clearer texts for **TM Guard**, **Fix key binding**, **Reset settings** and the system's own controller driver.
 
 **Fan Control**
 - A fan that started again after a stop keeps running for at least a minute and stops only 5 °C below where it

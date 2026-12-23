@@ -15,15 +15,17 @@ export function hsvToHex(hue: number, saturation: number): string {
   return [r, g, b].map(channel => Math.round((channel + m) * 255).toString(16).padStart(2, "0")).join("");
 }
 
-export function hexToHsv(hex: string): { hue: number; saturation: number } {
-  const value = hex.replace("#", "").padEnd(6, "0").slice(0, 6);
-  const [r, g, b] = [0, 2, 4].map(offset => parseInt(value.slice(offset, offset + 2), 16) / 255);
-  if (![r, g, b].every(Number.isFinite)) return { hue: 0, saturation: 100 };
+/** `value`: how bright the colour itself is, in percent; the sliders only make colours of 100. */
+export function hexToHsv(hex: string): { hue: number; saturation: number; value: number } {
+  const digits = hex.replace("#", "").padEnd(6, "0").slice(0, 6);
+  const [r, g, b] = [0, 2, 4].map(offset => parseInt(digits.slice(offset, offset + 2), 16) / 255);
+  if (![r, g, b].every(Number.isFinite)) return { hue: 0, saturation: 100, value: 100 };
   const max = Math.max(r, g, b), min = Math.min(r, g, b), delta = max - min;
-  if (delta === 0) return { hue: 0, saturation: 0 };
+  const value = Math.round(max * 100);
+  if (delta === 0) return { hue: 0, saturation: 0, value };
   const hue = max === r ? 60 * (((g - b) / delta) % 6)
     : max === g ? 60 * ((b - r) / delta + 2) : 60 * ((r - g) / delta + 4);
-  return { hue: Math.round((hue + 360) % 360), saturation: Math.round(delta / max * 100) };
+  return { hue: Math.round((hue + 360) % 360), saturation: Math.round(delta / max * 100), value };
 }
 
 interface SlowSliderProps {

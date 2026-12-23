@@ -51,7 +51,7 @@ fn the_kernels_own_driver_is_never_disturbed() {
     console.run_for(5);
     assert_eq!(console.sent(), [""; 0]);
     let error = console.state("controller_error");
-    let text = "kernel hid-ayaneo is active; direct controller commands are disabled";
+    let text = "The system's own driver controls the controller.";
     assert!(error.as_str().unwrap().starts_with(text), "{error}");
 }
 

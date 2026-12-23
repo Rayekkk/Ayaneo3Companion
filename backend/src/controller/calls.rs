@@ -134,28 +134,19 @@ fn keep_original(op: &Op, desk: &Desk, original: Config) {
 pub fn set_gain(op: &Op, desk: &Desk, percent: u8) -> Result<(), Error> {
     let mut session = Session::enter(op, desk, "vibration control")?;
     op.check()?;
-    if !desk.state().known {
-        // before the monitor's first look; a failure leaves it unknown
-        let answer = session.talk().and_then(|mut talk| talk.check());
-        if let Ok(answer) = answer {
-            session.take_over(&Report(&answer));
-        }
-    }
-    let (owned, known, before) = {
+    let (owned, before) = {
         let state = desk.state();
-        (state.owned, state.known, state.config)
+        (state.owned, state.config)
     };
     let after = before.with_gain(percent);
-    // what could not be read is not made the user's choice
-    let (owns, values) = match known {
-        true => (Owned::Everything, choices(owned, &before, &after)),
-        false => {
-            let gain = json!({"ff_gain": percent});
-            (Owned::Gain, vec![("controller", Some(gain))])
-        }
+    // lights and strength nobody chose here are not made the user's choice
+    let (owns, chosen) = match owned {
+        Owned::Everything => (owned, after.json()),
+        _ => (Owned::Gain, json!({"ff_gain": percent})),
     };
     let applied = session.set_gain(percent);
-    if let Err(error) = applied.and_then(|()| op.env.saved.update(&values)) {
+    let save = || op.env.saved.update(&[("controller", Some(chosen))]);
+    if let Err(error) = applied.and_then(|()| save()) {
         let failure = session.set_gain(before.ff_gain).err();
         let failures: Vec<String> = failure.iter().map(shown).collect();
         return Err(settings_undone(&error, &failures));

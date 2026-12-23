@@ -127,17 +127,20 @@ plays a short buzz.
 
 ### Lighting
 
-Turn on **Enable LED control** and choose an **LED mode** (Solid, Pulse or Rainbow), then
-set **Hue**, **Saturation** and **Brightness**. Changes save automatically.
+Turn on **Stick lights** and choose an **LED mode** (Solid, Pulse or Rainbow), then
+set **Hue**, **Saturation** and **Brightness**; Rainbow has its own colours. Changes save automatically.
+Turning the switch off turns the lights off; turning it on brings the last mode back.
 
 <a href="screenshots/lighting.png"><img src="screenshots/lighting.png" alt="LED mode, hue, saturation and brightness" width="360"></a>
 
-Until you change something here, Companion leaves the controller's own lighting and vibration alone.
+Until you change the lighting or the firmware strength here, Companion leaves the controller's own alone;
+**FF Gain** changes only the gain.
 
 ### Key binding
 
 **Fix key binding** makes LC, RC, LC1 and RC1 four separate buttons; Steam shows them under
 those names. Both QAM button variants of the firmware are recognised.
+The controller briefly disconnects while the switch changes.
 
 **TM Guard** (on by default) undoes an accidental press of the TM button: it switches the
 controller back to the gamepad mode and restores your lighting, vibration and buttons. The
@@ -220,7 +223,7 @@ the official store stay installed, but get no update offers while it is selected
 | The controller changed mode after a TM press | Keep **TM Guard** on; it switches back within a few seconds. |
 | "Could not leave TM mode; press TM until the light is white" | TM Guard stopped after three attempts. Press TM until the light is white. |
 | An arrow key stays pressed after TM mode | It can stay when TM mode ends while the D-pad is held, also through a change of the controller in the panel. TM Guard clears it by restarting the controller. With TM Guard off, turn it on or restart the console. |
-| Controller controls are unavailable | The kernel's `hid-ayaneo` driver owns the controller. FF Gain still works. |
+| Controller controls are unavailable | When the page names the system's own driver (`hid-ayaneo`), only FF Gain works. After an eject, insert both modules or use **Reset Magic Modules** on the touchscreen. |
 | TDP changes are refused | PowerStation controls TDP; stop it to use Companion's TDP. |
 | Fan Control is blocked | Stop the other fan program (jupiter-fan-control, HHD, fancontrol). |
 | Fan Control is not available | Your kernel has no `ayaneo-ec` fan interface yet; Fan Control needs SteamOS 3.9.8 or newer. |

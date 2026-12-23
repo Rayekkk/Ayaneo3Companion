@@ -202,6 +202,27 @@ fn a_module_swapped_by_hand_gets_its_lights_back() {
 }
 
 #[test]
+fn a_controller_away_on_purpose_is_no_failure() {
+    run(async {
+        let console = chosen();
+        console.call("eject_modules", json!("both")).await.unwrap();
+        std::fs::remove_file(console.path(HIDRAW)).unwrap();
+        console.run_for(5);
+        assert_eq!(console.state("controller_error"), "");
+        console.root.write(MODULES, "left\n");
+        console.run_for(5);
+        assert_eq!(console.state("controller_error"), "");
+        // both are in again and it does not answer
+        console.root.write(MODULES, "both\n");
+        console.run_for(5);
+        assert_eq!(
+            console.state("controller_error"),
+            "AYANEO vendor HID interface not found"
+        );
+    });
+}
+
+#[test]
 fn a_controller_found_without_power_gets_it() {
     let console = Console::new();
     console.root.write(POWER, "0\n");

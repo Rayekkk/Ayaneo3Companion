@@ -42,7 +42,7 @@ pub const BUTTONS_DUE: &str = "button_table_pending";
 pub enum Owned {
     #[default]
     Nothing,
-    /// The force feedback gain, while the rest could not be read.
+    /// The force feedback gain alone.
     Gain,
     Everything,
 }
@@ -96,10 +96,14 @@ impl State {
         let found = self.supported != Some(false);
         // an ejected controller has no power and so no interface, and a reset is the way back
         let ejected = matches!(self.phase, Phase::Ejected | Phase::Detached);
+        // no failure: the power is off on purpose or a module is out
+        let absent = matches!(self.phase, Phase::Ejecting | Phase::Ejected)
+            || !self.present.is_none_or(ec::Modules::both);
+        let error = if absent { "" } else { &self.error };
         let [left, right] = self.slots.unwrap_or([Slot::Detecting; 2]);
         let state = json!({
             "controller": self.config.json(),
-            "controller_error": self.error,
+            "controller_error": error,
             "button_fix_installed": self.button_fix,
             "module_eject_supported": self.modules_readable && found,
             "module_reset_supported": self.modules_readable && (found || ejected),

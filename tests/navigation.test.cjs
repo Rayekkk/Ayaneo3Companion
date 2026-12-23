@@ -36,7 +36,7 @@ const panel = () => {
       '@rayek/deckykit/frontend/tabs': { BumperTabs: 'BumperTabs' },
       '@rayek/deckykit/frontend/about': { AboutPage: 'AboutPage', UpdateSection: 'UpdateSection', INSTALL_HINT: '', UpdateController: class { dispose() {} } },
       './tdp': { TdpPage: 'TdpPage', startTdpWatcher() {}, stopTdpWatcher() {} },
-      './device_pages': new Proxy({}, { get: (_, key) => key }),
+      './device_pages': new Proxy({}, { get: (_, key) => key === 'controllerUnavailable' ? () => null : key }),
       './fan': { FanPage: 'FanPage', fanSummary: () => 'APU 45.0°C · 2000 RPM · Automatic', getFanState: async () => ({ supported: true }) },
       // The page shell with the element Steam would attach to its ref; it hands the test its B handler.
       '@rayek/deckykit/frontend/ui': {

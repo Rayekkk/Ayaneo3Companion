@@ -69,6 +69,9 @@ Each with the test that fails on its behaviour, or the case that shows it.
 | TDP control could not be turned off while PowerStation ran or RyzenAdj was missing. | It can. | `it_is_turned_off_also_while_nothing_sets_the_limits`, `tests/tdp.test.cjs` |
 | Before the first download RyzenAdj was "unavailable". | The text says that it is downloading, that a failed download is tried again, or that the file was changed. | `without_a_network_the_start_is_over_and_the_monitor_tries_again` |
 | Why an error turned the fan off was forgotten with a restart. | It is saved as `stopped` until the fan is turned on again; 1.5.0 ignores the key. | `why_the_fan_was_turned_off_is_still_known_after_a_restart` |
+| The first change of FF Gain also made the lights and the strength found then the user's choice. | Only `ff_gain` is saved. | `a_gain_chosen_first_chooses_nothing_else` |
+| An ejected controller was reported as a failure. | `controller_error` is empty while the power is off on purpose or a module is out. | `a_controller_away_on_purpose_is_no_failure` |
+| The calibration summary was saved with "Restart required". | The words are shown until the next start and cut from what 1.x saved. | `a_saved_calibration_no_longer_asks_for_the_restart` |
 
 ## Differences that are intended
 

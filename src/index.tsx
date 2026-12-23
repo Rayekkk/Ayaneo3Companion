@@ -17,7 +17,7 @@ import { settle, type Result } from "@rayek/deckykit/frontend/result";
 import { AboutPage, INSTALL_HINT, UpdateController, UpdateSection, type UpdateChannel, type UpdateCheck, type UpdateDownload, UpdateBanner } from "@rayek/deckykit/frontend/about";
 import { SECTION_TITLES, sectionIcons, type SectionKey } from "./sections";
 import { useControllerQueue } from "./controller_queue";
-import { AudioPage, BatteryPage, ButtonsPage, DisplayPage, MagicModulesPage, VibrationPage } from "./device_pages";
+import { AudioPage, BatteryPage, ButtonsPage, controllerUnavailable, DisplayPage, MagicModulesPage, VibrationPage } from "./device_pages";
 import { FanPage, fanSummary, getFanState, type FanState } from "./fan";
 import { clamp, hexToHsv, hsvToHex, SlowSliderField } from "./lighting";
 import { TdpPage, startTdpWatcher, stopTdpWatcher } from "./tdp";
@@ -65,6 +65,7 @@ const VIBRATION_TEST_MS = 500;
 const VIBRATION_APPLY_DELAY_MS = 150;
 const rgbOptions = ["off", "solid", "pulse", "rainbow"].map(data => ({ data, label: data[0].toUpperCase() + data.slice(1) }));
 const titleCase = (value: string) => value ? value[0].toUpperCase() + value.slice(1) : value;
+const DEFAULT_COLOR = "6600ff";
 const INSTALL = `${INSTALL_HINT} Your settings and per-game profiles are kept.`;
 let confirmedState: State | null = null;
 let updates: UpdateController | null = null;
@@ -135,15 +136,15 @@ const Content: FC = () => {
 
   useEffect(() => {
     if (!state || queue.dirty.current) return;
-    const hsv = hexToHsv(state.controller.color);
-    desiredRgb.current = { ...hsv, brightness: state.controller.brightness };
+    const { hue, saturation, value } = hexToHsv(state.controller.color);
+    desiredRgb.current = { hue, saturation, brightness: Math.min(state.controller.brightness, value) };
     setRgbEdit(desiredRgb.current);
   }, [state?.controller.color, state?.controller.brightness]);
 
   useEffect(() => {
     if (state && !queue.dirty.current) {
       queue.desired.current = state.controller;
-      if (state.controller.rgb_mode !== "off") queue.lastRgbMode.current = state.controller.rgb_mode;
+      queue.keepRgbMode(state.controller.rgb_mode);
     }
   }, [state?.controller]);
 
@@ -292,7 +293,7 @@ const Content: FC = () => {
 
   // The dialog hides the panel, so the outcome is a toast.
   const confirmReset = () => confirmAction("Reset settings?",
-    "Lighting, vibration, charging, key binding, speaker and display choices return to their defaults. TDP and fan settings are kept. The damaged file stays in the settings folder.",
+    "Companion forgets your choices. Lighting, vibration strength, charging, key binding and the display stay as they are for now; speaker tuning and TM Guard turn on. TDP and fan settings are kept. The damaged file stays in the settings folder.",
     "Reset", () => void settle(resetSettings()).then(result => {
       notify("Settings", result.ok ? "Settings were reset." : result.error || "Settings could not be reset.");
       if (mounted.current) void refresh();
@@ -301,7 +302,7 @@ const Content: FC = () => {
   // A plugin that did not start keeps its updater (UI.md §3).
   const updateSection = updates && <UpdateSection controller={updates} version={state?.version || __PLUGIN_VERSION__} home={homeDir} install={INSTALL} />;
   if (!state) return <PageShell rootRef={panelRef}><PanelSection><PanelSectionRow>{status ? <Field focusable label="Backend unavailable" description={status.replace(/^Error:\s*/, "")} /> : <Spinner />}</PanelSectionRow></PanelSection>{status && updateSection}</PageShell>;
-  if (state.settings_error || state.startup_error || state.initializing) return <PageShell rootRef={panelRef}><PanelSection title="Plugin unavailable">{infoRow(state.initializing ? "Starting hardware controls" : "Settings require attention", state.settings_error || state.startup_error || "Waiting for the backend to finish initializing.")}{state.settings_error && <PanelSectionRow><ActionButton onClick={confirmReset}>Reset settings</ActionButton></PanelSectionRow>}</PanelSection>{!state.initializing && updateSection}</PageShell>;
+  if (state.settings_error || state.startup_error || state.initializing) return <PageShell rootRef={panelRef}><PanelSection title={state.settings_error && state.supported ? "Some settings are damaged" : "Plugin unavailable"}>{infoRow(state.initializing ? "Starting hardware controls" : "Settings require attention", state.settings_error && state.supported ? `${state.settings_error} TDP and fan control go on working.` : state.settings_error || state.startup_error || "Waiting for the backend to finish initializing.")}{state.settings_error && <PanelSectionRow><ActionButton onClick={confirmReset}>Reset settings</ActionButton></PanelSectionRow>}</PanelSection>{!state.initializing && updateSection}</PageShell>;
   if (!state.supported) return <PageShell rootRef={panelRef}><PanelSection title="Unsupported device">{infoRow(state.device, "AYANEO 3 is required.")}</PanelSection></PageShell>;
 
   const changeScreenFix = (enabled: boolean) => {
@@ -340,7 +341,18 @@ const Content: FC = () => {
   const commitRgb = (next: Hsv, field: "color" | "brightness") => {
     desiredRgb.current = next;
     setRgbEdit(next);
-    queue.apply(field === "color" ? { color: hsvToHex(next.hue, next.saturation) } : { brightness: next.brightness }, 500);
+    const color = hsvToHex(next.hue, next.saturation), { brightness } = next;
+    // Lights dimmed elsewhere have a dark colour, which would hide the slider or get bright with a new hue.
+    const dimmed = hexToHsv(queue.current().color).value < 100;
+    queue.apply(dimmed ? { color, brightness } : field === "color" ? { color } : { brightness }, 500);
+  };
+  const setLights = (on: boolean) => {
+    const rgb_mode = on ? queue.lastRgbMode.current! : "off", { color, brightness } = queue.current();
+    // Lights found off report black, which would leave them dark.
+    if (!on || color !== "000000") { queue.apply({ rgb_mode }); return; }
+    const { hue, saturation } = hexToHsv(DEFAULT_COLOR);
+    previewRgb({ hue, saturation, brightness });
+    queue.apply({ rgb_mode, color: DEFAULT_COLOR });
   };
   const runVibrationTest = async () => {
     if (pendingActionRef.current || state.settings_error || state.initializing) return;
@@ -407,7 +419,7 @@ const Content: FC = () => {
       {link("tdp", tdpSettings ? overviewSummary(tdpSettings) : "Power limits and CPU settings", undefined)}
       {link("fan", fanSummary(fanState), undefined)}
       {link("vibration", `${titleCase(state.controller.vibration)} · FF Gain ${state.controller.ff_gain}%`)}
-      {link("rgb", state.controller.rgb_mode === "off" ? "Off" : `${titleCase(state.controller.rgb_mode)} · #${state.controller.color.toUpperCase()}`)}
+      {link("rgb", state.controller.rgb_mode === "off" ? "Off" : state.controller.rgb_mode === "rainbow" ? "Rainbow" : `${titleCase(state.controller.rgb_mode)} · #${state.controller.color.toUpperCase()}`)}
       {link("buttons", `${state.button_fix_installed ? "LC1/RC1 enabled" : "Native mapping"} · TM Guard ${state.tm_guard_enabled ? "on" : "off"}`)}
       {link("modules", moduleSummary)}
       {link("battery", !state.charge_bypass_supported ? "Charge control unavailable" : state.charge_bypass ? "Bypass charging active" : "Automatic charging")}
@@ -437,13 +449,15 @@ const Content: FC = () => {
     {activeSection === "fan" && <FanPage viewVisible={onScreen} isViewVisible={panelOnScreen} guardLeave={guardLeave} />}
 
     {activeSection === "rgb" && <PanelSection title="LED settings">
-      {state.controller_error && <PanelSectionRow><Field label="Controller control unavailable" description={state.controller_error} /></PanelSectionRow>}
-      <PanelSectionRow><ToggleField label="Enable LED control" disabled={controllerBusy} checked={state.controller.rgb_mode !== "off"} onChange={enabled => queue.apply({ rgb_mode: enabled ? queue.lastRgbMode.current : "off" })} /></PanelSectionRow>
+      {controllerUnavailable(state)}
+      <PanelSectionRow><ToggleField label="Stick lights" disabled={controllerBusy} checked={state.controller.rgb_mode !== "off"} onChange={setLights} /></PanelSectionRow>
       {state.controller.rgb_mode !== "off" && <>
         <PanelSectionRow><DropdownItem label="LED mode" disabled={controllerBusy} selectedOption={state.controller.rgb_mode} rgOptions={rgbOptions.filter(option => option.data !== "off")} onChange={option => queue.apply({ rgb_mode: option.data as RgbMode })} /></PanelSectionRow>
+        {state.controller.rgb_mode !== "rainbow" && <>
         <PanelSectionRow><Field label={`#${state.controller.color.toUpperCase()}`} description={`${titleCase(state.controller.rgb_mode)} · ${rgbEdit.brightness}% brightness`}><span style={{ display: "block", width: "28px", height: "28px", borderRadius: "50%", background: `#${state.controller.color}`, border: "2px solid rgba(255,255,255,.55)" }} /></Field></PanelSectionRow>
         <PanelSectionRow><SlowSliderField label="Hue" disabled={controllerBusy} value={rgbEdit.hue} min={0} max={359} valueSuffix="°" className="AyaneoRgbHue" onChange={hue => previewRgb({ ...desiredRgb.current, hue })} onChangeEnd={hue => commitRgb({ ...desiredRgb.current, hue }, "color")} /></PanelSectionRow>
         <PanelSectionRow><SlowSliderField label="Saturation" disabled={controllerBusy} value={rgbEdit.saturation} min={0} max={100} valueSuffix="%" className="AyaneoRgbSaturation" onChange={saturation => previewRgb({ ...desiredRgb.current, saturation })} onChangeEnd={saturation => commitRgb({ ...desiredRgb.current, saturation }, "color")} /></PanelSectionRow>
+        </>}
         <PanelSectionRow><SlowSliderField label="Brightness" disabled={controllerBusy} value={rgbEdit.brightness} min={0} max={100} valueSuffix="%" className="AyaneoRgbBrightness" onChange={brightness => previewRgb({ ...desiredRgb.current, brightness })} onChangeEnd={brightness => commitRgb({ ...desiredRgb.current, brightness }, "brightness")} /></PanelSectionRow>
         <style>{`
           .AyaneoRgbHue .${SLIDER_TRACK} { background: linear-gradient(to right, hsl(0,100%,50%), hsl(60,100%,50%), hsl(120,100%,50%), hsl(180,100%,50%), hsl(240,100%,50%), hsl(300,100%,50%), hsl(360,100%,50%)) !important; --left-track-color: #0000 !important; --colored-toggles-main-color: #0000 !important; }

@@ -299,9 +299,90 @@ test('RGB edits are debounced, merged, queued and survive unmount and native dro
   combined.respond('set_vibration_gain', withController({ ...controllerCommit.args[0], ff_gain: 30 })); await settle(); combined.unmount();
 });
 
+/** The Lighting page with a controller that answers what it was sent. */
+const lighting = async (controller, shared) => {
+  const h = shared ?? harness();
+  if (shared) h.remount(); else h.render();
+  h.respond('get_state', withController(controller)); await settle(); open(h, 'Lighting');
+  let now = { ...state.controller, ...controller };
+  const field = label => find(h.render(), 'label', label);
+  const move = (label, value) => { field(label).props.onChange(value); field(label).props.onChangeEnd(value); };
+  return { h, field, move, sent: () => h.calls.filter(call => call.name === 'set_controller').map(call => ({ ...call.args[0] })),
+    async answer() {
+      h.fire(); await settle();
+      now = { ...now, ...h.calls.findLast(call => call.name === 'set_controller').args[0] };
+      h.respond('set_controller', withController(now)); await settle();
+    } };
+};
+
+test('lights that were off before get a colour when they are turned on, and the next hue is that hue', async () => {
+  const page = await lighting({ rgb_mode: 'off', color: '000000', brightness: 100 });
+  page.field('Stick lights').props.onChange(true); await page.answer();
+  assert.deepEqual(page.sent(), [{ rgb_mode: 'solid', color: '6600ff' }]);
+  assert.deepEqual([page.field('Hue').props.value, page.field('Saturation').props.value, page.field('Brightness').props.value], [264, 100, 100]);
+  page.move('Hue', 120); await page.answer();
+  assert.deepEqual(page.sent()[1], { color: '00ff00' });
+  page.h.unmount();
+});
+
+test('lights go back to their last mode, also when the panel was closed while they were off', async () => {
+  const page = await lighting({ rgb_mode: 'rainbow' });
+  page.field('Stick lights').props.onChange(false); await page.answer();
+  page.h.unmount();
+  const again = await lighting({ rgb_mode: 'off' }, page.h);
+  again.field('Stick lights').props.onChange(true); await again.answer();
+  assert.deepEqual(again.sent().at(-1), { rgb_mode: 'rainbow' });
+  again.h.unmount();
+});
+
+test('Rainbow has no colour to choose or to show', async () => {
+  const page = await lighting({ rgb_mode: 'rainbow' });
+  for (const label of ['Hue', 'Saturation', '#FF0000']) assert.equal(page.field(label), undefined, label);
+  assert.ok(page.field('Brightness'));
+  findComponent(page.h.render(), 'PageHeader').props.onBack();
+  assert.equal(find(page.h.render(), 'title', 'Lighting').props.description, 'Rainbow');
+  page.h.unmount();
+});
+
+test('white keeps the hue that was chosen', async () => {
+  const page = await lighting({ color: '0055ff' });
+  assert.equal(page.field('Hue').props.value, 220);
+  page.move('Saturation', 0); await page.answer();
+  assert.equal(page.sent()[0].color, 'ffffff');
+  page.h.tick(); page.h.respond('get_state', withController({ color: 'ffffff' })); await settle();
+  assert.deepEqual([page.field('Hue').props.value, page.field('Saturation').props.value], [220, 0]);
+  page.h.unmount();
+});
+
+test('lights dimmed elsewhere show their brightness and keep it with a new colour', async () => {
+  const page = await lighting({ color: '660000', brightness: 100 });
+  assert.equal(page.field('Brightness').props.value, 40);
+  page.move('Hue', 100); page.move('Hue', 120); await page.answer();
+  assert.deepEqual(page.sent(), [{ color: '00ff00', brightness: 40 }], 'quick moves are one write');
+  assert.equal(page.field('Brightness').props.value, 40);
+  page.move('Brightness', 60); await page.answer();
+  assert.deepEqual(page.sent()[1], { brightness: 60 });
+  page.h.unmount();
+});
+
+test('a controller without power is told as such and not as a failure', async () => {
+  const h = harness(); h.render();
+  h.respond('get_state', ok({ ...state, controller_supported: false, controller_error: '', modules_reconnecting: true })); await settle();
+  for (const [title, name] of [['Vibration', 'VibrationPage'], ['Key binding', 'ButtonsPage']]) {
+    open(h, title); assert.ok(find(page(h, name), 'label', 'Controller disconnected'), title);
+  }
+  open(h, 'Lighting'); assert.ok(find(h.render(), 'label', 'Controller disconnected'));
+  open(h, 'Magic Modules');
+  assert.equal(find(page(h, 'MagicModulesPage'), 'label', 'Waiting for both modules').props.description,
+    'Insert both modules. If they are already in, press Reset below on the touchscreen.');
+  assert.equal(find(page(h, 'MagicModulesPage'), 'label', 'Controller disconnected'), undefined);
+  h.unmount();
+});
+
 test('backend diagnostics, missing capabilities and an unavailable backend replace the controls', async () => {
   for (const diagnostic of [
-    { extra: { settings_error: 'Invalid settings JSON; restore backup.' }, label: 'Settings require attention' },
+    { extra: { settings_error: 'Invalid settings JSON; restore backup.' }, title: 'Some settings are damaged' },
+    { extra: { settings_error: 'Invalid settings JSON; restore backup.', supported: false }, title: 'Plugin unavailable' },
     { extra: { startup_error: 'Backend startup failed' }, label: 'Settings require attention' },
     { extra: { initializing: true }, label: 'Starting hardware controls' },
     { extra: { supported: false }, title: 'Unsupported device' },
@@ -316,17 +397,17 @@ test('backend diagnostics, missing capabilities and an unavailable backend repla
   }
 
   const capabilities = harness(); capabilities.render();
-  capabilities.respond('get_state', ok({ ...state, controller_supported: false, controller_error: 'kernel hid-ayaneo is active',
+  capabilities.respond('get_state', ok({ ...state, controller_supported: false, controller_error: 'The driver controls it.',
     module_eject_supported: false, module_reset_supported: false })); await settle();
   open(capabilities, 'Lighting');
-  assert.equal(find(capabilities.render(), 'label', 'Enable LED control').props.disabled, true);
+  assert.equal(find(capabilities.render(), 'label', 'Stick lights').props.disabled, true);
   assert.equal(find(capabilities.render(), 'label', 'Hue').props.disabled, true);
   assert.ok(find(capabilities.render(), 'label', 'Controller control unavailable'));
   findComponent(capabilities.render(), 'PageHeader').props.onBack(); open(capabilities, 'Magic Modules');
   const modulesTree = page(capabilities, 'MagicModulesPage');
   assert.equal(find(modulesTree, 'title', 'Eject left').props.disabled, true);
   assert.equal(find(modulesTree, 'title', 'Reset Magic Modules').props.disabled, true);
-  assert.ok(find(modulesTree, 'description', 'kernel hid-ayaneo is active'));
+  assert.ok(find(modulesTree, 'description', 'The driver controls it.'));
   findComponent(capabilities.render(), 'PageHeader').props.onBack(); open(capabilities, 'Vibration');
   const vibrationTree = page(capabilities, 'VibrationPage');
   assert.equal(find(vibrationTree, 'label', 'Firmware strength · Medium').props.disabled, true);

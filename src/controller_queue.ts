@@ -31,6 +31,13 @@ export interface QueueHost {
   refresh(): void;
 }
 
+const RGB_MODE_KEY = "ayaneo3companion.lastRgbMode";
+/** What the lights go back to when they are turned on, also after a restart; "off" alone is saved by the backend. */
+const savedRgbMode = (): RgbMode => {
+  const mode = localStorage.getItem(RGB_MODE_KEY);
+  return mode === "pulse" || mode === "rainbow" ? mode : "solid";
+};
+
 export function useControllerQueue(host: QueueHost) {
   const hostRef = useRef(host);
   hostRef.current = host;
@@ -41,7 +48,13 @@ export function useControllerQueue(host: QueueHost) {
   const drainRef = useRef<Promise<boolean> | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const desired = useRef<Controller | null>(null);
-  const lastRgbMode = useRef<RgbMode>("solid");
+  const lastRgbMode = useRef<RgbMode | null>(null);
+  lastRgbMode.current ??= savedRgbMode();
+  const keepRgbMode = (mode: RgbMode) => {
+    if (mode === "off" || mode === lastRgbMode.current) return;
+    lastRgbMode.current = mode;
+    localStorage.setItem(RGB_MODE_KEY, mode);
+  };
 
   const flush = (): Promise<boolean> => {
     if (drainRef.current) return drainRef.current;
@@ -114,7 +127,7 @@ export function useControllerQueue(host: QueueHost) {
     if (page.blocked()) return;
     ++page.revision.current;
     const controller = { ...current(), ...part };
-    if (controller.rgb_mode !== "off") lastRgbMode.current = controller.rgb_mode;
+    keepRgbMode(controller.rgb_mode);
     dirty.current = true;
     pending.current = controller;
     patchRef.current = { ...patchRef.current, ...part };
@@ -137,5 +150,5 @@ export function useControllerQueue(host: QueueHost) {
   /** A write is queued or running: a status read would show older settings. */
   const busy = () => writing.current || pending.current !== null;
 
-  return { dirty, desired, lastRgbMode, flush, apply, current, cancelTimer, flushPending, busy };
+  return { dirty, desired, lastRgbMode, keepRgbMode, flush, apply, current, cancelTimer, flushPending, busy };
 }
