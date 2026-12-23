@@ -153,6 +153,20 @@ test('vibration edits: the last choice wins and audio waits for its readback', a
   checkingAudio.unmount();
 });
 
+test('the result of an action never shows on a page opened after it', async () => {
+  for (const answer of [ok(state), refused()]) {
+    for (const [next, shown] of [['Vibration', false], ['Audio', true]]) {
+      const h = await ready(); open(h, 'Audio');
+      findComponent(h.render(), 'AudioPage').props.onReapply(); await settle();
+      findComponent(h.render(), 'PageHeader').props.onBack(); h.render();
+      open(h, next);
+      h.respond('reapply_audio_fix', answer); await settle();
+      assert.equal(Boolean(find(h.render(), 'title', 'Status')), shown, next);
+      h.unmount();
+    }
+  }
+});
+
 test('polling is single flight and hidden or unmounted answers are ignored; a remount shows cached summaries', async () => {
   const polling = harness({ visible: false }); polling.render(); assert.equal(polling.calls.length, 0, 'hidden content does not read hardware');
   setVisible(polling, true); polling.tick(); polling.tick(); assert.equal(count(polling, 'get_state'), 1, 'polling is single flight');

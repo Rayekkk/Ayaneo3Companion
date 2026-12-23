@@ -277,17 +277,21 @@ const Content: FC = () => {
   const run = async (action: ActionKey, work: () => Promise<Result<State>>, title: string, success?: string | ((next: State) => string), announce?: string) => {
     if (pendingActionRef.current || state?.settings_error || state?.initializing) return;
     const canAccept = () => mounted.current;
+    // Another page opened meanwhile does not get this page's result.
+    const page = lastOpenedSection.current;
+    const tell = (text: string) => { if (canAccept() && lastOpenedSection.current === page) setStatus(text); };
     ++revision.current;
     pendingActionRef.current = action;
     setPendingAction(action); setStatus(null);
     try {
       const next = await unwrap(work());
       const done = typeof success === "function" ? success(next) : success;
-      if (canAccept()) { acceptState(next, ACTION_FIELDS[action]); if (done) setStatus(done); }
+      if (canAccept()) acceptState(next, ACTION_FIELDS[action]);
+      if (done) tell(done);
       if (announce && done) notify(announce, done);
     } catch (error) {
       notifyFailure(title, error);
-      if (canAccept()) setStatus(`Error: ${error instanceof Error ? error.message : String(error)}`);
+      tell(`Error: ${error instanceof Error ? error.message : String(error)}`);
     } finally {
       finishAction();
     }
