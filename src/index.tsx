@@ -340,18 +340,20 @@ const Content: FC = () => {
     desiredRgb.current = next;
     setRgbEdit(next);
   };
+  // What the controller has: a colour that waits may still be refused, and the next change goes on without it.
+  const confirmedColor = () => (confirmedState ?? state).controller.color;
   const commitRgb = (next: Hsv, field: "color" | "brightness") => {
     desiredRgb.current = next;
     setRgbEdit(next);
     const color = hsvToHex(next.hue, next.saturation), { brightness } = next;
     // Lights dimmed elsewhere have a dark colour, which would hide the slider or get bright with a new hue.
-    const dimmed = hexToHsv(queue.current().color).value < 100;
+    const dimmed = hexToHsv(confirmedColor()).value < 100;
     queue.apply(dimmed ? { color, brightness } : field === "color" ? { color } : { brightness }, 500);
   };
   const setRgbMode = (rgb_mode: RgbMode) => {
     const { hue, saturation } = desiredRgb.current;
     // Black would leave them dark, so the colour of the sliders goes along.
-    queue.apply(rgb_mode !== "off" && queue.current().color === "000000"
+    queue.apply(rgb_mode !== "off" && confirmedColor() === "000000"
       ? { rgb_mode, color: hsvToHex(hue, saturation) } : { rgb_mode });
   };
   const runVibrationTest = async () => {

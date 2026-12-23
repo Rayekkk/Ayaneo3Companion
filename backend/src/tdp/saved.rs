@@ -131,8 +131,8 @@ impl Saved {
     }
 
     /// Read the system's own CPU Boost and EPP once, before the first write (blocking). An error stops that write:
-    /// without them nothing could be given back. One that cannot be read now is returned with the reason and read later;
-    /// until then it must not be written, or the next read would take our own value for the system's.
+    /// without them nothing could be given back. One that cannot be read now is returned with the reason and read
+    /// later; until then it must not be written, or the next read would take our own value for the system's.
     pub fn capture_baseline(&self, env: &Env) -> Result<Vec<(&'static str, String)>, Error> {
         let mut marker = self.raw(BASELINE)?;
         let missing = CPU_FIELDS.map(|field| (field, !marker.contains_key(field)));

@@ -263,6 +263,7 @@ pub fn reset(op: &Op, desk: &Desk) -> Result<(), Error> {
 fn restart(session: &mut Session) -> Result<[u8; 2], Error> {
     let op = session.op;
     if !ec::read(op, Switch::ControllerPower)? {
+        session.publish(|state| state.coming = true);
         power_on(op)?;
         let now = session.now();
         session.memory.tm.powered(now);

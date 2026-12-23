@@ -19,7 +19,9 @@ const formatDuration = (seconds: number): string => {
 const vibrationLevels: Vibration[] = ["off", "low", "medium", "high"];
 export const controllerUnavailable = (state: State) =>
   state.controller_error ? infoRow("Controller control unavailable", state.controller_error)
-    : state.controller_supported === false ? infoRow("Controller disconnected", "Insert both modules. If they are already in, press Reset on the Magic Modules page on the touchscreen.") : null;
+    : state.controller_supported !== false ? null
+    : state.modules_connected && !state.modules_reconnecting ? infoRow("Controller restarting", "This takes a few seconds.")
+    : infoRow("Controller disconnected", "Insert both modules. If they are already in, press Reset on the Magic Modules page on the touchscreen.");
 
 export const VibrationPage: FC<{
   state: State;
@@ -125,6 +127,9 @@ export const ButtonsPage: FC<{
   {infoRow(state.tm_guard_status, state.tm_guard_recoveries ? `Recovered ${state.tm_guard_recoveries} TM mode change${state.tm_guard_recoveries === 1 ? "" : "s"} since plugin start.` : "The physical TM button remains available when TM Guard is disabled.")}
 </PanelSection>;
 
+/** SteamOS's own profile needs no file; Companion's may be gone or replaced although the fix was turned on. */
+const displayFixOn = (state: State) => state.screen_native ? Boolean(state.screen_fix_enabled) : state.screen_installed;
+
 export const DisplayPage: FC<{
   state: State;
   busy: boolean;
@@ -134,9 +139,9 @@ export const DisplayPage: FC<{
   {state.screen_native
     ? infoRow("SteamOS display profile in use", "SteamOS now ships its own AYANEO 3 definition, so Companion's is not installed. The HDR peak fix stays on while this switch is on.")
     : null}
-  <PanelSectionRow><ToggleField label="Install display definition" description={state.screen_conflict ? "An existing display definition must be replaced before OLED Fix can be enabled." : "Install the AYANEO 3 OLED HDR, color and 60/90/120/144 Hz gamescope definition with Gamma 2.2 output. It is kept across SteamOS updates."} checked={state.screen_native ? Boolean(state.screen_fix_enabled) : state.screen_installed} disabled={busy} onChange={onChange} /></PanelSectionRow>
+  <PanelSectionRow><ToggleField label="Install display definition" description={state.screen_conflict ? "An existing display definition must be replaced before OLED Fix can be enabled." : "Install the AYANEO 3 OLED HDR, color and 60/90/120/144 Hz gamescope definition with Gamma 2.2 output. It is kept across SteamOS updates."} checked={displayFixOn(state)} disabled={busy} onChange={onChange} /></PanelSectionRow>
   {state.edid_patched ? infoRow("EDID metadata normalized", `Games see AYANEO's advertised ${state.edid_game_nits}-nit maximum.`)
-    : !state.screen_fix_enabled ? infoRow("HDR brightness fix off", `${state.edid_game_nits ? `Games see a ${state.edid_game_nits}-nit maximum. ` : ""}Turn the switch on to give games AYANEO's 800 nits on the built-in screen.`)
+    : !displayFixOn(state) ? infoRow("HDR brightness fix off", `${state.edid_game_nits ? `Games see a ${state.edid_game_nits}-nit maximum. ` : ""}Turn the switch on to give games AYANEO's 800 nits on the built-in screen.`)
     : state.edid_game_nits ? infoRow("HDR brightness not corrected", `Games see a ${state.edid_game_nits}-nit maximum. The fix is only for the built-in screen, where it takes a few seconds.`)
     : infoRow("EDID update waiting", "Waiting for gamescope to publish the display EDID.")}
   {state.screen_restart_needed && <StackedAction title="Restart Gaming Mode" description="gamescope loads display definitions only when it starts. Running games close and Steam restarts." disabled={busy} onClick={onRestart}>Restart</StackedAction>}

@@ -65,12 +65,17 @@ test('the restart is offered only while gamescope shows another definition', asy
 test('the brightness games see is told as it is: corrected, off, another screen or not known yet', async () => {
   for (const [extra, label, text] of [
     [{}, 'EDID metadata normalized', "Games see AYANEO's advertised 800-nit maximum."],
-    [{ screen_fix_enabled: false, edid_patched: false, edid_game_nits: 993 }, 'HDR brightness fix off',
+    [{ screen_fix_enabled: false, screen_installed: false, edid_patched: false, edid_game_nits: 993 }, 'HDR brightness fix off',
       "Games see a 993-nit maximum. Turn the switch on to give games AYANEO's 800 nits on the built-in screen."],
-    [{ screen_fix_enabled: false, edid_patched: false, edid_game_nits: 0 }, 'HDR brightness fix off',
+    [{ screen_fix_enabled: false, screen_installed: false, edid_patched: false, edid_game_nits: 0 }, 'HDR brightness fix off',
       "Turn the switch on to give games AYANEO's 800 nits on the built-in screen."],
     [{ edid_patched: false, edid_game_nits: 1000 }, 'HDR brightness not corrected',
       'Games see a 1000-nit maximum. The fix is only for the built-in screen, where it takes a few seconds.'],
+    // turned on, but the definition was deleted or replaced: nothing corrects it
+    [{ screen_installed: false, edid_patched: false, edid_game_nits: 993 }, 'HDR brightness fix off',
+      "Games see a 993-nit maximum. Turn the switch on to give games AYANEO's 800 nits on the built-in screen."],
+    [{ screen_native: true, screen_installed: false, edid_patched: false, edid_game_nits: 993 }, 'HDR brightness not corrected',
+      'Games see a 993-nit maximum. The fix is only for the built-in screen, where it takes a few seconds.'],
     [{ edid_patched: false, edid_game_nits: 0 }, 'EDID update waiting', 'Waiting for gamescope to publish the display EDID.'],
   ]) {
     const { h } = await openPage(extra);

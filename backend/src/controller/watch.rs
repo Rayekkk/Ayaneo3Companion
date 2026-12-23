@@ -246,6 +246,7 @@ impl Session<'_> {
             return Ok(());
         }
         if !powered {
+            self.publish(|state| state.coming = true);
             power_on(self.op)?;
             let now = self.now();
             self.memory.tm.powered(now);
@@ -288,11 +289,11 @@ impl Session<'_> {
                 let wait = if soon { Duration::ZERO } else { RETRY };
                 self.memory.timing.node = self.now() + wait;
                 self.memory.identified = false;
-                // it just got its power back: that takes a moment and is no failure
                 let coming = self.memory.tm.recent(self.now());
                 self.publish(|state| {
                     state.supported = Some(false);
-                    state.error = if coming { String::new() } else { shown(error) };
+                    state.error = shown(error);
+                    state.coming = coming;
                     state.slots = Some([Slot::Unavailable; 2]);
                 });
             }
@@ -435,6 +436,7 @@ impl Session<'_> {
     fn in_use(&mut self) {
         self.memory.restore = false;
         self.publish(|state| {
+            state.coming = false;
             if state.phase == Phase::Detached {
                 state.phase = Phase::Ready;
             }

@@ -74,6 +74,8 @@ pub struct State {
     /// The vendor interface is there; `None`: nobody looked.
     pub supported: Option<bool>,
     pub error: String,
+    /// It just got its power back, or gets it now: until it is there again, that is no failure.
+    pub coming: bool,
     /// The embedded controller tells which modules are in.
     pub modules_readable: bool,
     pub phase: Phase,
@@ -99,7 +101,11 @@ impl State {
         // no failure: the power is off on purpose or a module is out
         let absent = matches!(self.phase, Phase::Ejecting | Phase::Ejected)
             || !self.present.is_none_or(ec::Modules::both);
-        let error = if absent { "" } else { &self.error };
+        let error = if absent || self.coming {
+            ""
+        } else {
+            &self.error
+        };
         let [left, right] = self.slots.unwrap_or([Slot::Detecting; 2]);
         let state = json!({
             "controller": self.config.json(),
@@ -482,6 +488,7 @@ impl<'a> Session<'a> {
         self.memory.node = None;
         // an error here means that it kept its power: no switch may count on a loss of it
         ec::write(self.op, Switch::ControllerPower, false)?;
+        self.publish(|state| state.coming = true);
         let waited = self.op.pause(OFF);
         let on = power_on(&self.op.rollback());
         let now = self.now();

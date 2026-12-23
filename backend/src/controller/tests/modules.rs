@@ -215,8 +215,10 @@ fn a_controller_away_on_purpose_is_no_failure() {
         // both are in again: it takes a moment, and only later it is one that does not come back
         console.root.write(MODULES, "both\n");
         console.run_for(5);
+        look(&console).await;
         assert_eq!(console.state("controller_error"), "");
         console.run_for(30);
+        look(&console).await;
         assert_eq!(
             console.state("controller_error"),
             "AYANEO vendor HID interface not found"
@@ -231,6 +233,25 @@ fn a_controller_found_without_power_gets_it() {
     console.tick();
     assert_eq!(console.root.read(POWER), "1\n");
     assert_eq!(console.state("module_left")["status"], "connected");
+}
+
+/// TM Guard cuts the power, and the open panel looks at any moment of it.
+#[test]
+fn a_controller_that_loses_its_power_on_purpose_is_no_failure() {
+    run(async {
+        let console = chosen();
+        console.tick();
+        std::fs::remove_file(console.path(HIDRAW)).unwrap();
+        let op = console.op(Kind::Work);
+        let session = Session::enter(&op, &console.controller.desk, "test");
+        session.unwrap().power_cycle().unwrap();
+        look(&console).await;
+        assert_eq!(console.state("controller_supported"), false);
+        assert_eq!(console.state("controller_error"), "");
+        console.run_for(35);
+        look(&console).await;
+        assert_ne!(console.state("controller_error"), "");
+    });
 }
 
 /// 1.5.0 left it off: with the plugin gone the console had no buttons.

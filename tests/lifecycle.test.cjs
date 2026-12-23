@@ -342,6 +342,21 @@ test('lights that are on with black get a colour with the first change of any sl
   }
 });
 
+test('a colour that was refused goes along with the change that waited for it', async () => {
+  for (const [change, sent] of [
+    [page => page.field('LED mode').props.onChange({ data: 'pulse' }), { rgb_mode: 'pulse', color: '6600ff' }],
+    [page => page.move('Brightness', 50), { color: '6600ff', brightness: 50 }],
+  ]) {
+    const page = await lighting({ rgb_mode: 'off', color: '000000', brightness: 100 });
+    page.field('Stick lights').props.onChange(true); page.h.fire(); await settle();
+    change(page); page.h.fire(); await settle();
+    assert.equal(page.sent().length, 1, 'the first is still being written');
+    page.h.respond('set_controller', { ok: false, error: 'the controller is reconnecting; try again' }); await settle();
+    assert.deepEqual(page.sent()[1], sent);
+    page.h.unmount();
+  }
+});
+
 test('lights go back to their last mode, also when the panel was closed while they were off', async () => {
   const page = await lighting({ rgb_mode: 'rainbow' });
   page.field('Stick lights').props.onChange(false); await page.answer();
@@ -394,6 +409,14 @@ test('a controller without power is told as such and not as a failure', async ()
     'Insert both modules. If they are already in, press Reset below on the touchscreen.');
   assert.equal(find(page(h, 'MagicModulesPage'), 'label', 'Controller disconnected'), undefined);
   h.unmount();
+  // both modules are in and Reset is off: it only restarts
+  const back = harness(); back.render();
+  back.respond('get_state', ok({ ...state, controller_supported: false, controller_error: '', modules_connected: true,
+    modules_reconnecting: false, module_reset_supported: false })); await settle();
+  open(back, 'Lighting');
+  assert.equal(find(back.render(), 'label', 'Controller restarting').props.description, 'This takes a few seconds.');
+  assert.equal(find(back.render(), 'label', 'Controller disconnected'), undefined);
+  back.unmount();
 });
 
 test('backend diagnostics, missing capabilities and an unavailable backend replace the controls', async () => {
