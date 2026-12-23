@@ -33,8 +33,8 @@ pub struct Power {
 }
 
 /// Held from the look at the saved choice to the end of the write: the monitor never writes back a choice that the user
-/// is changing. Before the firmware lock.
-type Changing = Arc<Mutex<()>>;
+/// is changing. Before the firmware lock. `true`: the bypass was turned off, but the disk still has it on.
+type Changing = Arc<Mutex<bool>>;
 
 /// What the panel shows.
 #[derive(Default)]
@@ -62,16 +62,15 @@ impl Power {
         }
     }
 
-    /// Switch, then save; when either fails the battery charges as before.
+    /// Switch, then save; when either fails the battery charges as before. Only off stays off also unsaved, or a full
+    /// disk would keep the battery from charging.
     async fn set(&self, op: &Op, on: bool) -> Result<(), Error> {
         ec::prepare(op, Switch::ChargeBypass).await?;
         let changing = self.changing.clone();
         let result = op.blocking(move |op| {
-            let _one = changing.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut off_unsaved = changing.lock().unwrap_or_else(PoisonError::into_inner);
             let before = ec::read(op, Switch::ChargeBypass)?;
-            let changed = ec::write(op, Switch::ChargeBypass, on);
-            let saved = changed.and_then(|()| op.env.saved.update(&[(SAVED, Some(json!(on)))]));
-            saved.map_err(|error| {
+            let undone = |error| {
                 let back = ec::write(&op.rollback(), Switch::ChargeBypass, before);
                 Error::refusal(match back {
                     Ok(()) => format!("{}; previous hardware settings restored", shown(&error)),
@@ -81,11 +80,23 @@ impl Power {
                         shown(&back)
                     ),
                 })
-            })
+            };
+            ec::write(op, Switch::ChargeBypass, on).map_err(undone)?;
+            let saved = match op.env.saved.update(&[(SAVED, Some(json!(on)))]) {
+                Err(error) if on => return Err(undone(error)),
+                saved => saved,
+            };
+            *off_unsaved = saved.is_err();
+            Ok(saved)
         });
-        result.await?;
+        let saved = result.await?;
         self.seen.set(&Ok(on));
-        Ok(())
+        saved.map_err(|error| {
+            let error = shown(&error);
+            Error::refusal(format!(
+                "Charging is on again, but the choice could not be saved: {error}"
+            ))
+        })
     }
 }
 
@@ -96,8 +107,8 @@ fn choice(op: &Op) -> Option<bool> {
 
 /// Bring the choice back where the firmware forgot it. Returns what is so now.
 fn restore(op: &Op, changing: &Changing) -> Result<Option<bool>, Error> {
-    let _one = changing.lock().unwrap_or_else(PoisonError::into_inner);
-    let Some(on) = choice(op) else {
+    let off_unsaved = changing.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(on) = choice(op).map(|on| on && !*off_unsaved) else {
         return Ok(None);
     };
     if ec::read(op, Switch::ChargeBypass)? != on {
@@ -424,6 +435,41 @@ mod tests {
     }
 
     #[test]
+    fn it_is_turned_off_also_while_the_disk_is_full() {
+        run(async {
+            let root = console();
+            let env = env(&root);
+            let power = Power::new(&env);
+            set(&power, &env, json!(true)).await.unwrap();
+            let (start, _) = op(&env, Name::Power, Kind::Start);
+            power.start(start).await.unwrap();
+            std::fs::rename(root.0.join("settings"), root.0.join("away")).unwrap();
+            root.write("settings", "not a folder");
+            let error = set(&power, &env, json!(false)).await.unwrap_err();
+            let text = error.message();
+            let told = "Charging is on again, but the choice could not be saved: ";
+            assert!(text.starts_with(told), "{text}");
+            assert!(!text.contains("ayaneo3-test"), "{text}");
+            assert_eq!(power.state()["charge_bypass"], false);
+            env.clock.advance(CHECK);
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            assert_eq!(root.read(CHARGE), "auto\n", "not turned on again");
+            // on again cannot be saved either, which leaves it off
+            set(&power, &env, json!(true)).await.unwrap_err();
+            env.clock.advance(CHECK);
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            assert_eq!(root.read(CHARGE), "auto\n");
+            std::fs::remove_file(root.0.join("settings")).unwrap();
+            std::fs::rename(root.0.join("away"), root.0.join("settings")).unwrap();
+            set(&power, &env, json!(true)).await.unwrap();
+            root.write(CHARGE, "auto\n");
+            env.clock.advance(CHECK);
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            assert_eq!(root.read(CHARGE), "inhibit-charge\n", "watched again");
+        });
+    }
+
+    #[test]
     fn the_monitor_brings_the_choice_back_at_once_after_a_charger_or_sleep() {
         run(async {
             let root = console();
@@ -651,7 +697,7 @@ mod tests {
             env.saved.update(&[(SAVED, Some(json!(true)))]).unwrap();
             root.write(CHARGE, "inhibit-charge\n");
             let watcher = op(&env, Name::Power, Kind::Work).0;
-            let power = Arc::<Mutex<()>>::default();
+            let power = Changing::default();
             let changing = power.clone();
             let watcher = std::thread::spawn(move || {
                 std::thread::sleep(Duration::from_micros(round % 60 * 100));
