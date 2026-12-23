@@ -379,6 +379,8 @@ fn the_monitor_gives_up_once_the_tuning_did_not_take() {
         console.start().await;
         let state = console.after(5).await;
         assert_eq!(state["audio_fix_error"], NOT_TUNED);
+        assert_eq!(state["audio_profile"], "Installed, not active");
+        assert_eq!(state["audio_fix_installed"], true);
         assert!(!console.changes().is_empty());
         console.after(300).await;
         assert!(console.changes().is_empty(), "no reload every minute");

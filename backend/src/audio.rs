@@ -215,6 +215,7 @@ impl Speakers {
                 op.event("speaker_tuning_gave_up").warning().log();
                 let mut shown = self.shown.borrow_mut();
                 (shown.can_calibrate, shown.error) = (false, NOT_TUNED.to_owned());
+                (shown.installed, shown.profile) = (true, "Installed, not active");
                 return Ok(true);
             }
             op.event("speaker_tuning_loaded").log();
