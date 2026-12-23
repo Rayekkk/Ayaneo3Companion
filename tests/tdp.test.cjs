@@ -289,7 +289,8 @@ test('a power read from before the game transition cannot change the new game co
 });
 test('unavailable TDP disables writes but exposes fresh-profile helper retry and CPU game scope', async () => {
   const h = mount({ game: 111, responses: { get_caps: ok(noHelper) } }); await ready(h);
-  let view = h.render(); assert.equal(field(view, 'Enable TDP control').props.disabled, true);
+  let view = h.render(); assert.equal(field(view, 'Enable TDP control').props.disabled, false, 'it can be turned off');
+  assert.equal(enableDescription(h), "On · Companion can't set the limits now.");
   assert.equal(button(view, 'Apply for Game 111').props.disabled, true);
   assert.ok(PRESETS.every(key => presetButton(view, key).props.disabled), 'every preset button is disabled');
   assert.match(field(view, 'TDP control unavailable').props.description, /offline/);
@@ -308,14 +309,39 @@ test('unavailable TDP disables writes but exposes fresh-profile helper retry and
   h.responses.get_caps = ok(caps); h.resolve(h.pending('retry_helper'), { ok: true }); await settle();
   assert.equal(field(h.render(), 'Enable TDP control').props.disabled, false); h.unmount();
 });
+test('TDP control is turned off also while nothing sets the limits, and on only once something does', async () => {
+  const h = mount({ responses: { get_caps: ok(noHelper) } }); await ready(h);
+  field(h.render(), 'Enable TDP control').props.onChange(false); await settle();
+  assert.deepEqual(h.calls.filter(c => c.name === 'set_plugin_enabled').map(c => Array.from(c.args)), [[false]]);
+  const toggle = field(h.render(), 'Enable TDP control').props;
+  assert.deepEqual([toggle.checked, toggle.disabled], [false, true]);
+  assert.match(toggle.description, /^Off · /); h.unmount();
+});
+test('on battery the page says where the boosts are held', async () => {
+  const saved = { enabled: true, spl: 30000, sppt: 43000, fppt: 45000, active_preset: 'performance' };
+  const h = mount({ responses: { get_settings: ok(saved), get_caps: ok({ ...caps, battery_max: { spl: 30, sppt: 35, fppt: 40 } }) } });
+  await ready(h);
+  const note = () => presetButton(h.render(), 'performance').props.description;
+  assert.equal(note(), 'Performance · 30 W (boost 43/45 W). On battery, boosts are held to 35/40 W.');
+  h.emit('power_source', { ac: true });
+  assert.equal(note(), 'Performance · 30 W (boost 43/45 W)'); h.unmount();
+  const older = mount({ responses: { get_settings: ok(saved) } }); await ready(older);
+  assert.equal(presetButton(older.render(), 'performance').props.description, 'Performance · 30 W (boost 43/45 W)'); older.unmount();
+  const g = mount({ game: 222, responses: { get_power_source: ok({ ac: true }), get_caps: ok({ ...caps, battery_max: { spl: 30, sppt: 35, fppt: 40 } }),
+    get_game_profile: () => ok(separateProfile({ spl: 30, sppt: 43, fppt: 45 }, 'performance', { spl: 30, sppt: 43, fppt: 45 }, 'performance')) } });
+  await ready(g);
+  assert.doesNotMatch(presetButton(g.render(), 'performance').props.description, /battery/);
+  field(g.render(), 'Edit settings for').props.onChange({ data: 'battery' });
+  assert.match(presetButton(g.render(), 'performance').props.description, /On battery/, 'the half that runs on battery'); g.unmount();
+});
 test('background helper capability is adopted by one visible read and hidden reads are ignored', async () => {
   const h = mount({ responses: { get_caps: ok(noHelper) } }); await ready(h);
   h.defer('get_caps'); h.tick(5000); h.tick(5000); await settle();
   assert.equal(count(h, 'get_caps'), 2); const old = h.pending('get_caps'); h.visible(false);
-  h.resolve(old, ok(caps)); await settle(); assert.equal(field(h.render(), 'Enable TDP control').props.disabled, true);
+  h.resolve(old, ok(caps)); await settle(); assert.equal(button(h.render(), 'Apply').props.disabled, true);
   const reads = count(h, 'get_caps'); h.tick(5000); assert.equal(count(h, 'get_caps'), reads);
   h.responses.get_caps = ok(caps); h.visible(true); h.tick(5000); await settle();
-  assert.equal(field(h.render(), 'Enable TDP control').props.disabled, false); h.render();
+  assert.equal(button(h.render(), 'Apply').props.disabled, false); h.render();
   assert.equal(h.intervals.filter(t => !t.done && t.ms === 5000).length, 0); h.unmount();
 });
 test('a capability reply without availability keeps TDP usable', async () => {
@@ -416,7 +442,7 @@ test('the power summary never presents draft limits before profile confirmation'
   assert.equal(enableDescription(h), 'Game 222: Custom · 24 W · drawing 9.4 W', 'on charger the charger values run');
   h.unmount();
   const off = mount({ responses: { get_settings: ok({ enabled: false, spl: 15000, sppt: 18000, fppt: 23000 }) } }); await ready(off);
-  assert.equal(enableDescription(off), 'Off · Companion leaves the limits to the firmware.'); off.unmount();
+  assert.equal(enableDescription(off), 'Off · Companion sets no limits. Any it set before stay until the console restarts.'); off.unmount();
 });
 test('an unexpected error answer to the live reading keeps the last one', async () => {
   const h = mount({ responses: { get_tdp_info: { ok: false, error: 'Unexpected error. Details are in the Decky log.' } } });
@@ -832,7 +858,7 @@ test('the rules and texts of tdp_model.ts', () => {
   const now = { spl: 25, sppt: 30, fppt: 35 };
   assert.equal(M.powerSummary(true, 'Game 1', 'Custom', now, 18.25), 'Game 1: Custom · 25 W · drawing 18.3 W');
   assert.equal(M.powerSummary(true, 'Global', 'Custom', now, null), 'Global: Custom · 25 W');
-  assert.equal(M.powerSummary(false, 'Global', 'Custom', now, null), 'Off · Companion leaves the limits to the firmware.');
+  assert.equal(M.powerSummary(false, 'Global', 'Custom', now, null), 'Off · Companion sets no limits. Any it set before stay until the console restarts.');
   // A game's limits are named by their values; the saved name belongs to Global.
   assert.deepEqual({ ...M.activeLimits({ spl: 15000, sppt: 25000, fppt: 30000, active_preset: 'balanced' }) },
     { spl: 15, sppt: 25, fppt: 30, global: true, label: 'Balanced' });
@@ -847,7 +873,7 @@ test('the rules and texts of tdp_model.ts', () => {
   assert.equal(M.activeLimits({ spl: 15000, sppt: 25000, fppt: 30000, active_preset: 'balanced', running: { ...run, preset: 'x' } }).label, 'Balanced');
   assert.equal(M.runningNow({ running: { ...run, sppt: null } }), null);
   assert.equal(M.overviewSummary({ enabled: true, running: run }), 'Silent · 12 / 12 / 20 W');
-  assert.equal(M.overviewSummary({ enabled: false, running: run }), 'Off · firmware limits');
+  assert.equal(M.overviewSummary({ enabled: false, running: run }), 'Off');
   assert.deepEqual(M.tdpNotice(M.capsState({ tdp_available: false })),
     ['TDP control unavailable', 'The verified RyzenAdj helper is unavailable.']);
   assert.equal(M.tdpNotice(M.capsState(caps)), null);

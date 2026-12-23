@@ -20,7 +20,7 @@ pub const FLOOR: i64 = 5_000;
 pub const CEILINGS: Mw = [30_000, 43_000, 45_000];
 /// deliberate: on battery a higher SPPT or FPPT under load makes the battery cut out and the console turns off. Only
 /// the write is lowered ([`hardware`]); the panel and the saved settings keep what the user chose.
-const BATTERY_CEILINGS: Mw = [30_000, 35_000, 40_000];
+pub const BATTERY_CEILINGS: Mw = [30_000, 35_000, 40_000];
 pub const PRESETS: [(&str, Mw); 3] = [
     ("silent", [10_000, 15_000, 20_000]),
     ("balanced", BALANCED),
@@ -278,13 +278,15 @@ pub fn wanted(state: &Object, profile: Option<&Object>, ac: bool) -> Mw {
     target(state, values, name)
 }
 
-/// What runs, for the panel: the last applied target in watts, the preset it is, and whether a game's profile runs.
+/// What runs, for the panel: the last applied target in watts, on battery inside its ceilings, the preset it is, and
+/// whether a game's profile runs.
 pub fn running(state: &Object, profile: Option<&Object>, ac: bool) -> Value {
     let active = limits(state, "active_").unwrap_or_else(|| base(state));
     let (_, chosen) = chosen(state, profile, ac);
     let found = PRESETS.iter().find(|(_, values)| *values == active);
     let name = found.filter(|_| chosen != "custom");
-    let [spl, sppt, fppt] = active.map(|mw| (mw as f64 / 1000.0).round_ties_even() as i64);
+    let [spl, sppt, fppt] =
+        hardware(active, ac).map(|mw| (mw as f64 / 1000.0).round_ties_even() as i64);
     json!({
         "spl": spl,
         "sppt": sppt,

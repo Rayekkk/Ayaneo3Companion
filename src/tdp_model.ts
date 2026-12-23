@@ -11,7 +11,7 @@ export interface Caps { spl: number; sppt: number; fppt: number }
 export type PresetKey = "silent" | "balanced" | "performance" | "custom";
 export type PresetTable = Record<Exclude<PresetKey, "custom">, Caps>;
 export interface CapsInfo {
-  min: number; max: Caps; presets?: PresetTable; tdp_available?: boolean; tdp_error?: string;
+  min: number; max: Caps; battery_max?: Caps; presets?: PresetTable; tdp_available?: boolean; tdp_error?: string;
   owner?: string; readback?: boolean; helper_retry_available?: boolean;
 }
 export interface CapsState { tdpAvailable: boolean; helperRetryAvailable: boolean; tdpError: string; readback: boolean }
@@ -145,10 +145,15 @@ export function activeLimits(settings: SettingsLimits | null | undefined, table:
 
 /** The TDP summary on the overview's TDP row. */
 export function overviewSummary(settings: SettingsLimits | null | undefined, table: PresetTable = PRESETS): string {
-  if (settings?.enabled === false) return "Off · firmware limits";
+  if (settings?.enabled === false) return "Off";
   const now = activeLimits(settings, table);
   return now ? `${now.label} · ${now.spl} / ${now.sppt} / ${now.fppt} W` : "Custom";
 }
+
+/** What the battery's ceilings leave of these limits; "" where nothing is cut or the ceilings are not known. */
+export const batteryNote = (limits: Caps, battery: Caps | undefined) =>
+  battery && (limits.sppt > battery.sppt || limits.fppt > battery.fppt)
+    ? `On battery, boosts are held to ${battery.sppt}/${battery.fppt} W.` : "";
 
 /** The note under the selected preset. */
 export const presetNote = (key: PresetKey, table: PresetTable) => key === "custom" || !table[key as Exclude<PresetKey, "custom">]
@@ -158,7 +163,7 @@ export const presetNote = (key: PresetKey, table: PresetTable) => key === "custo
 // ── Power texts ───────────────────────────────────────────────────────────────
 /** The note under "Enable TDP control": who sets the limits, the limits now and the draw. `now` is in watts. */
 export function powerSummary(enabled: boolean, owner: string, label: string, now: Caps, draw: number | null | undefined): string {
-  if (!enabled) return "Off · Companion leaves the limits to the firmware.";
+  if (!enabled) return "Off · Companion sets no limits. Any it set before stay until the console restarts.";
   return `${owner}: ${label} · ${now.spl} W${draw == null ? "" : ` · drawing ${Number(draw).toFixed(1)} W`}`;
 }
 

@@ -9,8 +9,8 @@ use super::change::{Halt, answer, refuse};
 use super::control::{Applied, Control, Now, Plan};
 use super::cpu::{Boost, Epp, status};
 use super::limits::{
-    self, BOOST, CEILINGS, CPU_FIELDS, Cpu, EPP, FLOOR, MAX_PROFILES, Mw, Object, PRESETS, flag,
-    profile_of, put, scope_refusal, text,
+    self, BATTERY_CEILINGS, BOOST, CEILINGS, CPU_FIELDS, Cpu, EPP, FLOOR, MAX_PROFILES, Mw, Object,
+    PRESETS, flag, profile_of, put, scope_refusal, text,
 };
 use super::saved::{INACTIVE, PROFILES, SETTINGS};
 use crate::core::Op;
@@ -73,6 +73,7 @@ impl Control {
         Ok(json!({
             "min": FLOOR / 1000,
             "max": limits::watts(CEILINGS),
+            "battery_max": limits::watts(BATTERY_CEILINGS),
             "tdp_available": error.is_empty(),
             "tdp_error": error,
             "owner": owner,

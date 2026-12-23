@@ -47,7 +47,7 @@ fn nothing_above_the_ceilings_is_ever_written() {
 }
 
 #[test]
-fn the_batterys_ceilings_lower_the_write_and_nothing_the_user_sees() {
+fn the_batterys_ceilings_lower_the_write_and_what_runs_but_not_the_choice() {
     run(async {
         let bench = Bench::new().ready().await;
         bench.charger(false);
@@ -57,11 +57,11 @@ fn the_batterys_ceilings_lower_the_write_and_nothing_the_user_sees() {
         assert_eq!(bench.limits(), ["30/35/40"]);
         let saved = &bench.file()["settings"];
         assert_eq!([mw(saved, ""), mw(saved, "active_")], [[30, 43, 45]; 2]);
+        bench.pass_after(5).await;
         let running = &bench.call("get_settings", json!([])).await["running"];
         let expected =
-            json!({"spl": 30, "sppt": 43, "fppt": 45, "preset": "performance", "game": false});
+            json!({"spl": 30, "sppt": 35, "fppt": 40, "preset": "performance", "game": false});
         assert_eq!(running, &expected);
-        bench.pass_after(5).await;
         bench.wrote();
         bench.pass_after(5).await;
         assert_eq!(bench.limits(), [""; 0], "they are no drift");
@@ -72,6 +72,28 @@ fn the_batterys_ceilings_lower_the_write_and_nothing_the_user_sees() {
         bench.charger(true);
         bench.call("apply_tdp", new("", [30, 43, 45], "")).await;
         assert_eq!(bench.limits(), ["30/43/45"]);
+        bench.pass().await;
+        let running = &bench.call("get_settings", json!([])).await["running"];
+        assert_eq!(running["fppt"], 45);
+    });
+}
+
+/// Else a choice of the user's would come back once something can set the limits again.
+#[test]
+fn it_is_turned_off_also_while_nothing_sets_the_limits() {
+    run(async {
+        for service in [true, false] {
+            let bench = Bench::new().with(json!({})).ready().await;
+            match service {
+                true => bench.state().services = Some((0, 0, "active\n")),
+                false => std::fs::remove_dir_all(bench.helper_folder()).unwrap(),
+            }
+            bench.refusal("reapply", json!([])).await;
+            bench.wrote();
+            bench.call("set_plugin_enabled", json!([false])).await;
+            assert_eq!(bench.file()["settings"]["enabled"], false);
+            assert_eq!(bench.limits(), [""; 0]);
+        }
     });
 }
 
@@ -476,6 +498,7 @@ fn caps_tell_the_range_and_what_is_missing() {
         let expected = json!({
             "min": 5,
             "max": {"spl": 30, "sppt": 43, "fppt": 45},
+            "battery_max": {"spl": 30, "sppt": 35, "fppt": 40},
             "tdp_available": true,
             "tdp_error": "",
             "owner": "RyzenAdj",
@@ -512,7 +535,7 @@ fn every_read_answers_before_the_start_and_on_another_console() {
             assert_eq!(caps["tdp_available"], false);
             assert_eq!(caps["helper_retry_available"], error.is_empty());
             let why = match error {
-                "" => "The verified RyzenAdj helper is unavailable",
+                "" => "Downloading RyzenAdj, which sets the limits. This is needed once.",
                 error => error,
             };
             assert_eq!(caps["tdp_error"], why);

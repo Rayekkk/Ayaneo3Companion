@@ -246,12 +246,14 @@ async fn fetch_loop(
     fetching: Rc<Mutex<()>>,
     cancel: Cancel,
 ) -> Result<(), Error> {
+    control.inner().fetching = true;
     let mut waits = FETCH_AGAIN.iter().peekable();
     while fetch(&op, &control, &fetching, &cancel).await.is_err() {
         op.check()?;
         let wait = waits.next_if(|wait| **wait != FETCH_AGAIN[3]);
         op.sleep(*wait.unwrap_or(&FETCH_AGAIN[3])).await?;
     }
+    control.inner().fetching = false;
     Ok(())
 }
 

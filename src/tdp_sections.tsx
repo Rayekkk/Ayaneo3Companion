@@ -7,7 +7,7 @@ import { ButtonItem, DropdownItem, PanelSection, PanelSectionRow, SliderField, T
 import { unwrap } from "./shared";
 import { confirmAction, detailsRows, infoRow } from "@rayek/deckykit/frontend/ui";
 import {
-  absolute, boostRoomNote, drawText, fromAbsolute, limitsText, normalise, offsetMax, ownTuning, powerSummary, PRESET_LABELS,
+  absolute, batteryNote, boostRoomNote, drawText, fromAbsolute, limitsText, normalise, offsetMax, ownTuning, powerSummary, PRESET_LABELS,
   PRESET_ORDER, presetNote, resolvedPreset, scopeNote, simpleTuning, sourceNote, tdpNotice, withFppt, withSpl, withSppt,
   type OwnLimits, type PresetKey, type Tuning,
 } from "./tdp_model";
@@ -46,7 +46,7 @@ export const powerSection = (s: TdpState) => {
     advancedTdpControl, caps, minW, presets, editingAc, setEditingAc, perGame, setPerGame, game,
     acSeparate, setAcSeparate, acOnline, tdpAvailable, enabled, setEnabled, setSavedPreset, savedPreset,
     setSavedAcPreset, savedAcPreset, globalProfile, setGlobalProfile, adoptGlobalSettings, showGameProfile,
-    setProfileAttempt, profilePending, profileError, info, cpuBusy, loading,
+    setProfileAttempt, profilePending, profileError, info, cpuBusy, loading, batteryMax,
     cpuBusyOwnersRef, running: backendRunning } = s;
   /** Run `proceed` now, or after confirming that the unsaved Custom limits are dropped. */
   const askDiscard = (proceed: () => void) => {
@@ -186,14 +186,15 @@ export const powerSection = (s: TdpState) => {
 
   // ── Enable / disable plugin ───────────────────────────────────────────────────
   const handleEnabledToggle = async (checked: boolean) => {
-    const op = beginOperation();
+    // Off also while nothing sets the limits: else they would be set again as soon as something can.
+    const op = beginOperation(tdpAvailable);
     if (!op) return;
     try {
       const result = await setPluginEnabled(checked);
       if (!operationCurrent(op)) return;
       if (!result.ok) throw new Error(result.error || "Could not change TDP control.");
       setEnabled(checked);
-      done(checked ? "TDP control on." : "TDP control off. The last limits stay until the charger changes or the console restarts.");
+      done(checked ? "TDP control on." : "TDP control off. The last limits stay until the console restarts.");
     } catch (e: unknown) {
       if (operationCurrent(op)) showError("enabled", e);
     } finally { finishOperation(op); }
@@ -209,9 +210,13 @@ export const powerSection = (s: TdpState) => {
   const now = backendRunning ?? (nowKey === "custom" ? stored : presets[nowKey as Exclude<PresetKey, "custom">]);
   const runningOwner = backendRunning ? backendRunning.game : perGame;
   const enableDescription = failureFor("enabled") ?? (enabled && (profilePending || profileError) ? "Reading profile…"
+    : enabled && !tdpAvailable ? "On · Companion can't set the limits now."
     : powerSummary(enabled, runningOwner && game ? game.name : "Global", nowLabel, now,
       info?.ok ? info.values?.package_draw : null));
-  const presetDescription = failureFor("preset") ?? presetNote(preset, presets);
+  // for the half that runs on battery
+  const held = editingAc || acOnline && !(perGame && acSeparate) ? "" : batteryNote(absolute(active), batteryMax);
+  const presetText = presetNote(preset, presets);
+  const presetDescription = failureFor("preset") ?? (held ? `${presetText.replace(/\.$/, "")}. ${held}` : presetText);
   const scopeDescription = !game ? "" : failureFor("scope") ?? scopeNote(scope === "game_ac" ? "charger" : scope, game.name);
   const sourceDescription = sourceNote(acOnline, editingAc);
 
@@ -222,7 +227,7 @@ export const powerSection = (s: TdpState) => {
           label="Enable TDP control"
           description={enableDescription}
           checked={enabled}
-          disabled={cpuBusy || loading || !tdpAvailable}
+          disabled={cpuBusy || loading || !tdpAvailable && !enabled}
           onChange={handleEnabledToggle}
         />
       </PanelSectionRow>

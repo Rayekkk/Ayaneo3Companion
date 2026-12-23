@@ -53,6 +53,7 @@ now and the live APU power.
 - **Settings for &lt;game&gt;** (while a game runs) chooses **Global**, **This game**, or
   **This game + charger** for different settings on battery and on charger. **Global** keeps
   the game's settings unused instead of deleting them.
+- Turned off, Companion sets no limits: the last ones it set stay until the console restarts.
 - **CPU Boost** turns turbo frequencies on or off. **CPU energy preference** leans towards CPU
   speed or leaves more power for the GPU.
 
@@ -66,8 +67,8 @@ to 28 W on every charger change, so Companion writes the limits again after each
 change and wake, whether or not they can be read back. `ryzenadj` reports success by its exit
 code; Companion reads the limits back and corrects drift only where `ryzenadj --info` works
 (a kernel booted with `iomem=relaxed`). On battery the limits written stay at or below 30/35/40 W
-(SPL/SPPT/FPPT), because higher peaks under load can turn the console off; the panel keeps your
-values, and they apply in full as soon as the charger is connected. While PowerStation (another TDP service) runs, TDP changes are refused
+(SPL/SPPT/FPPT), because higher peaks under load can turn the console off; the page says so and
+keeps your values, and they apply in full as soon as the charger is connected. While PowerStation (another TDP service) runs, TDP changes are refused
 and the page says why; CPU Boost and EPP stay available. Settings from 1.2.x are carried over
 once.
 

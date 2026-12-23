@@ -56,11 +56,14 @@ fn without_a_network_the_start_is_over_and_the_monitor_tries_again() {
             .await;
         assert_eq!(bench.state().downloads, 0);
         assert_eq!(bench.call("is_ready", json!([])).await["ready"], true);
+        let caps = bench.call("get_caps", json!([])).await;
+        let first = "Downloading RyzenAdj, which sets the limits. This is needed once.";
+        assert_eq!(caps["tdp_error"], first);
         bench.after(1.0).await;
         assert_eq!(bench.state().downloads, 1);
         let caps = bench.call("get_caps", json!([])).await;
         let error = "The verified RyzenAdj helper is unavailable: RyzenAdj download failed: The server could not be \
-                     reached.";
+                     reached. Companion tries again by itself.";
         assert_eq!(caps["tdp_error"], error);
         assert!(bench.retry_offered().await);
         assert_eq!(bench.cpu(), "0 77", "CPU choices do not need it");
@@ -149,6 +152,10 @@ fn a_changed_binary_never_runs_and_is_replaced() {
         let error = bench.refusal("reapply", json!([])).await;
         assert_eq!(error, "verified ryzenadj is unavailable");
         assert!(bench.retry_offered().await);
+        let caps = bench.call("get_caps", json!([])).await;
+        let error = "The verified RyzenAdj helper is unavailable: its file was changed or removed. Press Retry helper \
+                     download below.";
+        assert_eq!(caps["tdp_error"], error, "nothing fetches it by itself");
         bench.event("helper_verification_failed");
         assert_eq!((bench.limits().len(), bench.state().infos), (0, 0));
         bench.state().archive = Archive::Bytes(archive_of("pkg/ryzenadj", HELPER));

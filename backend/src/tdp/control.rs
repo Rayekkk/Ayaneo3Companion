@@ -132,6 +132,8 @@ pub struct Inner {
     /// The verified RyzenAdj is there.
     pub helper: bool,
     pub helper_error: String,
+    /// A loop fetches it until it is there.
+    pub fetching: bool,
     /// It can read the limits back.
     pub readback: bool,
     pub panel_at: Option<Duration>,
@@ -347,12 +349,18 @@ impl Control {
         {
             let inner = self.inner();
             if !inner.helper {
-                let text = "The verified RyzenAdj helper is unavailable";
                 let text = match inner.helper_error.as_str() {
-                    "" => text.to_owned(),
-                    why => format!("{text}: {why}"),
+                    "" => {
+                        "Downloading RyzenAdj, which sets the limits. This is needed once.".into()
+                    }
+                    why => format!("The verified RyzenAdj helper is unavailable: {why}"),
                 };
-                return Ok((OURS, text));
+                let again = match inner.fetching && !inner.helper_error.is_empty() {
+                    true if text.ends_with('.') => " Companion tries again by itself.",
+                    true => ". Companion tries again by itself.",
+                    false => "",
+                };
+                return Ok((OURS, text + again));
             }
         }
         Ok(match self.owner(op).await? {
@@ -366,7 +374,11 @@ impl Control {
 
     /// The pinned binary is gone or another one is in its place: the panel offers to fetch it again.
     fn helper_lost(&self, op: &Op) {
-        self.inner().helper = false;
+        const LOST: &str = "its file was changed or removed. Press Retry helper download below.";
+        let mut inner = self.inner();
+        inner.helper = false;
+        inner.helper_error = LOST.into();
+        drop(inner);
         op.event("helper_verification_failed")
             .failure()
             .with(Key::Stage, "run")

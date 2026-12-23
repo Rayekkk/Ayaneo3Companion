@@ -38,6 +38,7 @@ export const useTdpState = (tabShown: boolean) => {
   // Presets come from the backend alongside the ceilings.
   const [presets, setPresets] = useState<PresetTable>(PRESETS);
   const [minW,    setMinW]    = useState(FALLBACK_MIN);
+  const [batteryMax, setBatteryMax] = useState<Caps | undefined>(undefined);
 
   const [enabled,       setEnabled]       = useState(true);
   const [game,          setGame]          = useState<RunningGame | null>(null);
@@ -133,7 +134,7 @@ export const useTdpState = (tabShown: boolean) => {
   };
   const adoptCaps = (c: CapsInfo) => {
     if (c?.max) {
-      setCaps(c.max); setMinW(c.min);
+      setCaps(c.max); setMinW(c.min); setBatteryMax(c.battery_max);
       setPresets(c.presets ?? PRESETS);
     }
     const state = capsState(c);
@@ -486,7 +487,7 @@ export const useTdpState = (tabShown: boolean) => {
   const capsNow = { tdpAvailable, helperRetryAvailable, tdpError, readback };
   return { ready, setupErr, settingsLost, initializing, initialize, tuning, setTuning, acTuning, setAcTuning, preset,
     setBatteryPreset, setAcPreset,
-    tdpAvailable, presets, minW, enabled, setEnabled, game, perGame, setPerGame,
+    tdpAvailable, presets, minW, batteryMax, enabled, setEnabled, game, perGame, setPerGame,
     profileExists, setProfileExists, acOnline, acSeparate, setAcSeparate, editingAc, setEditingAc, globalProfile,
     setGlobalProfile, advancedTdpControl, setAdvancedTdpControl, savedPreset,
     running, setSavedPreset, savedAcPreset, setSavedAcPreset, operationLoading, profilePending, setProfilePending,
