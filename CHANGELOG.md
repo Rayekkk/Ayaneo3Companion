@@ -22,7 +22,7 @@ All notable changes to AYANEO 3 Companion, newest first.
 - A healthy controller is asked for its state every 5 seconds instead of twice a second; a new device node, a held
   arrow key, a wake or a switch asks at once.
 - **Stick lights** is the new name of **Enable LED control**. It brings back the last mode also after a restart, and
-  gives lights that were off before Companion a colour. Rainbow no longer shows color controls it does not use.
+  gives lights that were off before Companion a color. Rainbow no longer shows color controls it does not use.
 - Changing only **FF Gain** no longer takes over the lighting and the vibration strength.
 - After an eject the pages say what to do instead of reporting a failure.
 - Clearer texts for **TM Guard**, **Fix key binding**, **Reset settings** and the system's own controller driver.
@@ -43,7 +43,7 @@ All notable changes to AYANEO 3 Companion, newest first.
 - On battery the panel shows the limits that really run, with boosts held to 35/40 W.
 - TDP control can be turned off also while PowerStation runs or `ryzenadj` is missing, and the page then names no preset
   as running. Off, it says that the last limits stay until the console restarts and a game's settings are paused.
-- The first download of `ryzenadj` is shown as a download instead of an error, and a failed one is tried again by itself.
+- The first download of `ryzenadj` is shown as a download instead of an error; a failed one is tried again by itself.
 
 **Battery**
 - With **Bypass charging** on, the first row says that this is why the battery does not charge. A charge state the

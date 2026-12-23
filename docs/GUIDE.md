@@ -128,7 +128,7 @@ plays a short buzz.
 ### Lighting
 
 Turn on **Stick lights** and choose an **LED mode** (Solid, Pulse or Rainbow), then
-set **Hue**, **Saturation** and **Brightness**; Rainbow has its own colours. Changes save automatically.
+set **Hue**, **Saturation** and **Brightness**; Rainbow has its own colors. Changes save automatically.
 Turning the switch off turns the lights off; turning it on brings the last mode back.
 
 <a href="screenshots/lighting.png"><img src="screenshots/lighting.png" alt="LED mode, hue, saturation and brightness" width="360"></a>

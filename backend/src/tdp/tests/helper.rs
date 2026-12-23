@@ -56,9 +56,6 @@ fn without_a_network_the_start_is_over_and_the_monitor_tries_again() {
             .await;
         assert_eq!(bench.state().downloads, 0);
         assert_eq!(bench.call("is_ready", json!([])).await["ready"], true);
-        let caps = bench.call("get_caps", json!([])).await;
-        let first = "Downloading RyzenAdj, which sets the limits. This is needed once.";
-        assert_eq!(caps["tdp_error"], first);
         bench.after(1.0).await;
         assert_eq!(bench.state().downloads, 1);
         let caps = bench.call("get_caps", json!([])).await;
@@ -124,6 +121,9 @@ fn a_stop_ends_the_download_and_installs_nothing() {
         let bench = bench.started().await;
         bench.after(5.0).await;
         assert_eq!(bench.state().downloads, 1);
+        let caps = bench.call("get_caps", json!([])).await;
+        let text = "Downloading RyzenAdj, which sets the limits. This is needed once.";
+        assert_eq!(caps["tdp_error"], text);
         let began = tokio::time::Instant::now();
         bench.unload().await;
         assert!(began.elapsed() < Duration::from_secs(1));
