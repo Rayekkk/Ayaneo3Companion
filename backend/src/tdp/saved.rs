@@ -107,7 +107,11 @@ impl Saved {
         // settings.json that cannot be read now has defaults in its place: those are nobody's choice
         if fresh && op.env.saved.problem().is_none() {
             let old = op.env.saved.all()?;
-            if let Some((settings, profiles)) = limits::from_1_2(&old) {
+            // 1.2.x set its limits also when nobody had changed them, so its other settings are enough. Later ones
+            // always leave a baseline.
+            let used = !old.is_empty() && !has(BASELINE)?;
+            let untouched = used.then(|| (limits::defaults(false), Object::new()));
+            if let Some((settings, profiles)) = limits::from_1_2(&old).or(untouched) {
                 self.save(&[(SETTINGS, &settings), (PROFILES, &profiles)])?;
                 fresh = false;
                 if let Err(error) = op.env.saved.update(&OLD_KEYS.map(|key| (key, None))) {

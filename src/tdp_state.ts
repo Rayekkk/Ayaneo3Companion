@@ -65,7 +65,7 @@ export const useTdpState = (tabShown: boolean) => {
   const [profileAttempt, setProfileAttempt] = useState(0);
   const loading = operationLoading || profilePending || !!profileError;
   const [cpuBusy, setCpuBusy] = useState(false);
-  // Custom sliders are a draft until Apply; the base restores what Discard drops.
+  // Custom sliders are a draft until Apply; the base, kept from the choice of Custom on, restores what Discard drops.
   const [dirty, setDirty] = useState(false);
   const dirtyRef = useRef(false);
   const draftBaseRef = useRef<{ ac: boolean; tuning: Tuning; preset?: PresetKey } | null>(null);
@@ -349,6 +349,7 @@ export const useTdpState = (tabShown: boolean) => {
         const restored = resolvedPreset(global.spl, global.sppt, global.fppt, global.preset, presets);
         setBatteryPreset(restored);
         setAcPreset(restored);
+        if (dirtyRef.current) notify("TDP", "Unsaved limits dropped: the game changed.");
         clearDraft();
         operationRef.current += 1;
         operationBusyRef.current = false;

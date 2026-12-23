@@ -173,7 +173,7 @@ fn valid_cpu(from: &mut Object, prefix: &str) {
     }
 }
 
-/// Where a fresh install starts, off until it is turned on. A 1.5.0 that only saved game profiles was on.
+/// Where a fresh install starts, off until it is turned on. Earlier versions were on.
 pub fn defaults(fresh: bool) -> Object {
     let mut state = Object::new();
     put(&mut state, "", BALANCED);

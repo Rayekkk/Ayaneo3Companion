@@ -92,6 +92,15 @@ test('game changes only show profiles; the backend applies them from set_active_
   assert.deepEqual(h.calls.filter(c=>c.name==='set_active_app').map(c=>c.args[0]),['111','222','']);
   h.unmount();
 });
+test('a change of the game says that it drops limits that were not applied, and only then', async () => {
+  const h = mount({ responses: { get_settings: () => ok({ enabled: true, spl: 15000, sppt: 25000, fppt: 30000, active_preset: 'custom', advanced_tdp_control: true }) } });
+  await ready(h);
+  const dropped = () => h.toasts.filter(t => t.body === 'Unsaved limits dropped: the game changed.').length;
+  await h.game(111); await settle(); await h.game(null); await settle(); assert.equal(dropped(), 0);
+  field(h.render(), 'Sustained power · 15 W').props.onChange(18); h.render();
+  await h.game(222); await settle(); assert.equal(dropped(), 1);
+  h.unmount();
+});
 test('a set_active_app that never answers does not stop later game reports', async () => {
   const h = mount(); await ready(h); h.defer('set_active_app');
   const before = count(h, 'set_active_app');
@@ -603,6 +612,27 @@ test('Custom starts from the limits a preset replaced, as a draft inside the ran
   lost.responses.get_settings = { ok: false, error: 'offline' };
   pickPreset(lost, 'custom'); await settle(); view = lost.render();
   assert.equal(customSection(view).props.title, 'Custom limits'); assert.ok(field(view, 'Sustained power · 15 W')); lost.unmount();
+});
+test('Custom that was not applied gives way to the running preset, also without remembered limits', async () => {
+  for (const edited of [true, false]) {
+    const game = separateProfile({ spl: 10, sppt: 15, fppt: 20 }, 'silent', { spl: 15, sppt: 25, fppt: 30 }, 'balanced');
+    const g = mount({ game: 222, responses: { get_game_profile: () => ok(game) } }); await ready(g);
+    pickPreset(g, 'custom'); await settle();
+    if (edited) field(g.render(), 'Sustained power · 10 W').props.onChange(12);
+    const asked = g.modals.length;
+    field(g.render(), 'Edit settings for').props.onChange({ data: 'charger' });
+    assert.equal(g.modals.length - asked, edited ? 1 : 0);
+    if (edited) g.modals.at(-1).props.onOK();
+    await settle();
+    field(g.render(), 'Edit settings for').props.onChange({ data: 'battery' }); await settle();
+    assert.equal(presetButton(g.render(), 'silent').props.children, '> Silent', `edited: ${edited}`); g.unmount();
+  }
+  const saved = { enabled: true, spl: 15000, sppt: 25000, fppt: 30000, active_preset: 'balanced', advanced_tdp_control: true };
+  const h = mount({ responses: { get_settings: () => ok(saved), set_advanced_tdp_control: { ok: true } } }); await ready(h);
+  pickPreset(h, 'custom'); await settle();
+  field(h.render(), 'Sustained power · 15 W').props.onChange(18);
+  field(h.render(), 'Separate boost limits').props.onChange(false); await settle();
+  assert.equal(presetButton(h.render(), 'balanced').props.children, '> Balanced'); h.unmount();
 });
 test('turning Separate boost limits off shows the saved limits, not the unsaved Custom draft', async () => {
   let saved = { enabled: true, spl: 18000, sppt: 24000, fppt: 31000, active_preset: 'custom', advanced_tdp_control: true };

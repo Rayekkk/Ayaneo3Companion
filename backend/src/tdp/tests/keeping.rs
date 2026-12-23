@@ -401,6 +401,26 @@ fn what_1_2_saved_is_taken_over_once() {
         assert_eq!(rest, json!({"controller": {"brightness": 40}}));
     });
     run(async {
+        // only other settings: from 1.2.x, which set its limits all the same, or of a new installation
+        let other = json!({"controller": {"brightness": 40}}).to_string();
+        for (settings, first, on) in [
+            (&*other, true, true),
+            (&other, false, false),
+            ("{}", true, false),
+        ] {
+            let case = format!("{settings} {first}");
+            let bench = match first {
+                true => Bench::new().fresh(),
+                false => Bench::new().saved(json!({"baseline": {"pending": true}})),
+            };
+            bench.root.write("settings/settings.json", settings);
+            start(&bench).await;
+            let state = bench.call("get_settings", json!([])).await;
+            assert_eq!(state["enabled"], on, "{case}");
+            assert_eq!(mw(&state, ""), [15, 25, 30], "{case}");
+        }
+    });
+    run(async {
         let bench = Bench::new().with(json!({}));
         bench.root.write("settings/settings.json", old.to_string());
         start(&bench).await;

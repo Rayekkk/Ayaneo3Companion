@@ -50,14 +50,15 @@ export const powerSection = (s: TdpState) => {
     cpuBusyOwnersRef, running: backendRunning } = s;
   /** Run `proceed` now, or after confirming that the unsaved Custom limits are dropped. */
   const askDiscard = (proceed: () => void) => {
-    if (!dirtyRef.current) return proceed();
-    confirmAction("Discard unsaved changes?", "Your changes to these limits haven't been applied.", "Discard", () => {
+    const discard = () => {
       const base = draftBaseRef.current;
       if (base) (base.ac ? setAcTuning : setTuning)(base.tuning);
       if (base?.preset) (base.ac ? setAcPreset : setBatteryPreset)(base.preset);
       clearDraft();
       proceed();
-    }, { destructive: true });
+    };
+    if (!dirtyRef.current) return discard();
+    confirmAction("Discard unsaved changes?", "Your changes to these limits haven't been applied.", "Discard", discard, { destructive: true });
   };
 
   // ── Preset handler ────────────────────────────────────────────────────────────
@@ -78,8 +79,9 @@ export const powerSection = (s: TdpState) => {
       const saved = await read.catch(() => null);
       if (!operationCurrent(scope)) return;
       const own = ownTuning(saved, advancedTdpControl, caps, minW);
+      // The preset runs until Apply, so giving Custom up goes back to it.
+      draftBaseRef.current = { ac: editingAc, tuning: active, preset: prevPreset };
       if (own) {
-        draftBaseRef.current = { ac: editingAc, tuning: active, preset: prevPreset };
         dirtyRef.current = true;
         setDirty(true);
         setActive(own);
@@ -278,7 +280,7 @@ export const customLimitsSection = (s: TdpState) => {
     setSavedAcPreset, setGlobalProfile } = s;
   const om      = offsetMax(active.spl, caps);
   const editActive = (next: Tuning) => {
-    if (!dirtyRef.current) draftBaseRef.current = { ac: editingAc, tuning: active };
+    draftBaseRef.current ??= { ac: editingAc, tuning: active };
     dirtyRef.current = true;
     setDirty(true);
     setActive(next);
@@ -433,7 +435,7 @@ export const moreSection = (s: TdpState) => {
       } else if (!perGame || !game) {
         setTuning(global.tuning);
       }
-      // Own limits brought back over a preset were only a draft: the preset is what still runs.
+      // Custom over a preset was not applied yet: the preset is what still runs.
       const base = draftBaseRef.current;
       if (base?.preset) (base.ac ? setAcPreset : setBatteryPreset)(base.preset);
       clearDraft();

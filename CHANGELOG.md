@@ -37,9 +37,12 @@ All notable changes to AYANEO 3 Companion, newest first.
 - Clearer texts: what **Automatic** means, and that assignments need TDP control.
 
 **TDP**
-- On a new installation TDP control is off until you turn it on. Existing installations keep their setting.
+- On a new installation TDP control is off until you turn it on. An update keeps it as it was, unless
+  1.x had saved nothing or never set any limits.
 - **Custom** remembers your own limits while you use a preset, for Global, each game and its charger settings. They come
   back as unsaved sliders and run after **Apply**.
+- Limits you had not applied yet are dropped when the game changes; a message now says so. Giving them up shows the
+  preset that runs again.
 - On battery the panel shows the limits that really run, with boosts held to 35/40 W.
 - TDP control can be turned off also while PowerStation runs or `ryzenadj` is missing, and the page then names no preset
   as running. Off, it says that the last limits stay until the console restarts and a game's settings are paused.
