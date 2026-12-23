@@ -322,7 +322,7 @@ const Content: FC = () => {
     );
     if (enabled && state.screen_conflict) {
       confirmAction("Replace display definition?",
-        "Another AYANEO 3 gamescope display definition is already installed. OLED Fix must replace it to manage the display. The existing file will be backed up before any change.",
+        "Another AYANEO 3 gamescope display definition is already installed. Companion must replace it to manage the display. The existing file will be backed up before any change.",
         "Replace", () => apply(true));
       return;
     }
@@ -436,7 +436,7 @@ const Content: FC = () => {
         : state.screen_conflict ? "Existing definition requires confirmation" : "Display definition not installed")}
     </PanelSection>
     <PanelSection title="Device">
-      {infoRow(state.device, "SteamOS")}
+      {infoRow(state.device, "Supported console.")}
     </PanelSection>
     <PanelSection title="Plugin">
       {link("about", `Version ${state.version} · updates`, undefined)}
@@ -493,7 +493,7 @@ const Content: FC = () => {
       onEnabled={enabled => void run("audio", () => setAudioFix(enabled), "Audio fix failed", enabled ? "AYANEO speaker tuning enabled." : "Generic audio profile restored.")}
       onReapply={() => void run("audio", () => reapplyAudioFix(), "Audio fix failed", "AYANEO speaker tuning reapplied.")}
       onRecalibrate={() => confirmAction("Recalibrate speakers?",
-        "Let the console cool to room temperature first. Sound stops for a few seconds while both speakers are measured. The result is written to EFI.",
+        "Let the console cool to room temperature first. Sound stops for a few seconds while both speakers are measured. The result is saved in the console and stays after a reinstall.",
         "Recalibrate",
         () => void run("audio", () => recalibrateAudio(), "Audio recalibration failed", "Calibration saved. Restart the console to apply it.", SECTION_TITLES.audio))}
     />}

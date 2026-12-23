@@ -15,8 +15,8 @@ pub type Mw = [i64; 3];
 pub const NAMES: [&str; 3] = ["spl", "sppt", "fppt"];
 /// The plugin's floor; the SMU takes less.
 pub const FLOOR: i64 = 5_000;
-/// What the SMU keeps (SPL 30 W, SPPT 43 W; measured on the 8840U) and the owner's ceiling for FPPT. Nothing above is
-/// ever written.
+/// What the SMU keeps (SPL 30 W, SPPT 43 W; measured on the 8840U) and the plugin's own ceiling for FPPT. Nothing above
+/// is ever written.
 pub const CEILINGS: Mw = [30_000, 43_000, 45_000];
 /// deliberate: on battery a higher SPPT or FPPT under load makes the battery cut out and the console turns off. Only
 /// the write is lowered ([`hardware`]); the panel and the saved settings keep what the user chose.

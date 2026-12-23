@@ -64,7 +64,7 @@ test('the restart is offered only while gamescope shows another definition', asy
 
 test('the brightness games see is told as it is: corrected, off, another screen or not known yet', async () => {
   for (const [extra, label, text] of [
-    [{}, 'EDID metadata normalized', "Games see AYANEO's advertised 800-nit maximum."],
+    [{}, 'HDR brightness corrected', "Games see AYANEO's advertised 800-nit maximum."],
     [{ screen_fix_enabled: false, screen_installed: false, edid_patched: false, edid_game_nits: 993 }, 'HDR brightness fix off',
       "Games see a 993-nit maximum. Turn the switch on to give games AYANEO's 800 nits on the built-in screen."],
     [{ screen_fix_enabled: false, screen_installed: false, edid_patched: false, edid_game_nits: 0 }, 'HDR brightness fix off',
@@ -76,7 +76,7 @@ test('the brightness games see is told as it is: corrected, off, another screen 
       "Games see a 993-nit maximum. Turn the switch on to give games AYANEO's 800 nits on the built-in screen."],
     [{ screen_native: true, screen_installed: false, edid_patched: false, edid_game_nits: 993 }, 'HDR brightness not corrected',
       'Games see a 993-nit maximum. The fix is only for the built-in screen, where it takes a few seconds.'],
-    [{ edid_patched: false, edid_game_nits: 0 }, 'EDID update waiting', 'Waiting for gamescope to publish the display EDID.'],
+    [{ edid_patched: false, edid_game_nits: 0 }, 'Checking HDR brightness', 'Waiting for the display information from Gaming Mode.'],
   ]) {
     const { h } = await openPage(extra);
     assert.equal(all(h.render()).find(n => n.props?.label === label)?.props.description, text, label);

@@ -92,9 +92,9 @@ impl Slot {
     /// For the panel; `left`: which of the two it is.
     pub fn json(self, left: bool) -> Value {
         let (status, label) = match self {
-            Slot::Detecting => ("detecting", "Detecting..."),
-            Slot::Activating => ("activating", "Activating..."),
-            Slot::Ejecting => ("ejecting", "Ejecting..."),
+            Slot::Detecting => ("detecting", "Detecting…"),
+            Slot::Activating => ("activating", "Activating…"),
+            Slot::Ejecting => ("ejecting", "Ejecting…"),
             Slot::Unpowered => ("unpowered", "Connected, unpowered"),
             Slot::Disconnected => ("disconnected", "Disconnected"),
             Slot::Unavailable => ("unavailable", "Unavailable"),

@@ -235,7 +235,7 @@ the official store stay installed, but get no update offers while it is selected
 | Colors did not change | Restart Gaming Mode when the OLED display page asks. |
 | Calibration made no difference | Restart the console; the driver reads the new values at boot. |
 | The controller stays off after Eject | Insert both modules fully, or use **Reset Magic Modules** on the touchscreen. A module swapped after Eject while the console sleeps can need the reset too. |
-| A display definition you deleted is back | Turning the OLED fix off or uninstalling puts back the last definition Companion had replaced, also one you deleted since. Delete it again and restart Gaming Mode. |
+| A display definition you deleted is back | Turning **Install display definition** off or uninstalling puts back the last definition Companion had replaced, also one you deleted since. Delete it again and restart Gaming Mode. |
 | Update check or download failed | Read the error and retry, or download the ZIP from Releases. |
 
 **Reporting a problem:** include the plugin version, SteamOS version, processor variant, what
@@ -265,7 +265,8 @@ in one folder and double-click the launcher.
 
 Companion keeps its settings across updates. The ZIP's version, size, SHA-256 digest and contents are checked before it
 is saved. It asks GitHub for a new release when Decky starts, then once a day, and
-shows a green banner and Decky's update badge when there is one.
+shows a green banner and Decky's update badge when there is one. Turn off **Check automatically** in About to stop the
+daily check, or turn on **Hide update banner** to keep only the badge and the About page.
 
 **Update channel** says which versions are offered: **Stable**, the default, only full releases; **Beta** also test
 versions such as `2.1.0-pre.1` before their full release. Back on **Stable** you keep the installed version until a

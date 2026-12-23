@@ -61,7 +61,7 @@ and hands the fan, CPU settings, lighting and vibration back.
 |---|---|
 | **Device** | AYANEO 3 OLED. Version 2.0.0 was tested on the Ryzen 7 8840U; the Ryzen AI 9 HX 370 was tested on earlier 1.x releases. Other AYANEO handhelds are refused |
 | **System** | SteamOS. Version 2.0.0 was tested on 3.9.8 with Decky 4.0.0; SteamOS 3.9.5 was tested on earlier 1.x releases. Fan Control needs SteamOS 3.9.8 or newer |
-| **Plugin loader** | [Decky Loader](https://decky.xyz) |
+| **Plugin loader** | The newest stable [Decky Loader](https://decky.xyz) (4.0.0 or newer) |
 | **Extra packages** | None. TDP downloads the verified `ryzenadj` helper once |
 
 Not checked yet: Bazzite. One owner reports that it works there, [except Magic Modules detection](docs/GUIDE.md#what-was-tested).

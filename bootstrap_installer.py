@@ -453,7 +453,7 @@ def main():
                 or Path("/sys/class/dmi/id/product_name").read_text().strip() != "AYANEO 3"):
             raise SystemExit("AYANEO 3 is required")
         install_archive(args.archive, root, Path("/etc/inputplumber"), SystemServices())
-        print("Installed. Return to Game Mode and enable Fix Key Binding if needed.")
+        print("Installed. Return to Gaming Mode and turn on Fix key binding if needed.")
 
 
 if __name__ == "__main__":

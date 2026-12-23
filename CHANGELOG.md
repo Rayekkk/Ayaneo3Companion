@@ -19,8 +19,8 @@ All notable changes to AYANEO 3 Companion, newest first.
 - The plugin is now released under GPL-3.0-or-later with additional terms.
 
 **Controller**
-- A healthy controller is asked for its state every 5 seconds instead of twice a second; a new device node, a held
-  arrow key, a wake or a switch asks at once.
+- Companion checks the controller less often while all is well, and at once after a wake, a reconnect or a changed
+  setting.
 - **Stick lights** is the new name of **Enable LED control**. It brings back the last mode also after a restart, and
   gives lights that were off before Companion a color. Rainbow no longer shows color controls it does not use.
 - Changing only **FF Gain** no longer takes over the lighting and the vibration strength.
@@ -76,6 +76,8 @@ All notable changes to AYANEO 3 Companion, newest first.
   plugin stops.
 - Ejecting or resetting modules and fixing the key binding keep lighting set elsewhere exactly until you choose one
   here, also one the panel cannot show; if the controller does not report it, the action is refused.
+- Uninstalling gives the original lighting and vibration strength back also when the plugin was stopped during the very
+  first change.
 
 **TDP**
 - Limits the firmware lowers, for example after a charger change or a wake, no longer stay lowered: a failed correction
@@ -96,7 +98,7 @@ All notable changes to AYANEO 3 Companion, newest first.
 - After a crash, once the firmware is seen to control the fan again, the next start of the plugin no longer resets a
   speed that another fan tool set later.
 - Fan Control is no longer turned off for good when its process ends during a start, nor blocked by a program that only
-  mentions a fan controller, such as a log viewer; `python -m hhd` is now recognised too.
+  mentions a fan controller, such as a log viewer; HHD is now recognized however it was started.
 - A fan reading that fails says **Fan reading unavailable** with the reason. **Another app controls the fan** is shown
   when a fan program runs, or when the fan has a manual speed while Fan Control is off.
 - An unsaved curve can always be saved unless that same curve was changed elsewhere.
@@ -106,14 +108,19 @@ All notable changes to AYANEO 3 Companion, newest first.
 - The speakers no longer stay on the calibration firmware, which does not protect them: the normal one is loaded again
   after a calibration, even while sound plays, until both amplifiers report it, and when you turn the tuning off.
 - A calibration that was saved is no longer reported as failed when only the cleanup after it failed.
+- The page no longer stays on **Applying…** after the speakers did not take the tuning.
+
+**Battery**
+- **Bypass charging** can be turned off also when the disk is full.
 
 **Update and uninstall**
 - An update no longer rewrites LC1 and RC1 when **Fix key binding** was never used, nor asks for a Gaming Mode restart
-  for the OLED fix when gamescope already uses the same definition.
+  for the display definition when gamescope already uses the same definition.
 - Uninstalling gives the original **FF Gain** back also when the controller does not answer, and turns **Bypass
   charging** off also when the driver it needs was not loaded yet.
 
 **Panel**
+- The result of an action no longer appears on another page opened in the meantime.
 - On the Steam client of December 2026 the lighting sliders show their colors again, the TDP page hears about a wake
   from sleep again, and the fan curve editor cannot cover Steam's screen.
 

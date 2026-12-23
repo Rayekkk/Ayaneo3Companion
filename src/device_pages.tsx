@@ -110,7 +110,7 @@ export const AudioPage: FC<{
     <StackedAction title="Reapply audio fix" description="Reload the tuning if audio was reset by the system." disabled={busy || !state.audio_fix_enabled || !state.audio_fix_supported} onClick={onReapply}>{pending ? <Spinner /> : "Apply"}</StackedAction>
   </PanelSection>
   {state.audio_calibration_available && <PanelSection title="Speaker calibration">
-    {infoRow(state.audio_calibration_last || "Factory calibration active", "Measures both speakers, validates the result and saves it to EFI. The previous calibration is backed up first.")}
+    {infoRow(state.audio_calibration_last || "Factory calibration active", "Measures both speakers, checks the result and saves it in the console. The previous calibration is backed up first.")}
     <StackedAction title="Recalibrate audio" description="Let the console cool to room temperature first. Sound stops for a few seconds while both speakers are measured." disabled={busy} onClick={onRecalibrate}>{pending ? <Spinner /> : "Start"}</StackedAction>
   </PanelSection>}
 </>;
@@ -139,10 +139,10 @@ export const DisplayPage: FC<{
   {state.screen_native
     ? infoRow("SteamOS display profile in use", "SteamOS now ships its own AYANEO 3 definition, so Companion's is not installed. The HDR peak fix stays on while this switch is on.")
     : null}
-  <PanelSectionRow><ToggleField label="Install display definition" description={state.screen_conflict ? "An existing display definition must be replaced before OLED Fix can be enabled." : "Install the AYANEO 3 OLED HDR, color and 60/90/120/144 Hz gamescope definition with Gamma 2.2 output. It is kept across SteamOS updates."} checked={displayFixOn(state)} disabled={busy} onChange={onChange} /></PanelSectionRow>
-  {state.edid_patched ? infoRow("EDID metadata normalized", `Games see AYANEO's advertised ${state.edid_game_nits}-nit maximum.`)
+  <PanelSectionRow><ToggleField label="Install display definition" description={state.screen_conflict ? "Another display definition is installed. Turning this on replaces it, after asking you." : "Install the AYANEO 3 OLED HDR, color and 60/90/120/144 Hz gamescope definition with Gamma 2.2 output. It is kept across SteamOS updates."} checked={displayFixOn(state)} disabled={busy} onChange={onChange} /></PanelSectionRow>
+  {state.edid_patched ? infoRow("HDR brightness corrected", `Games see AYANEO's advertised ${state.edid_game_nits}-nit maximum.`)
     : !displayFixOn(state) ? infoRow("HDR brightness fix off", `${state.edid_game_nits ? `Games see a ${state.edid_game_nits}-nit maximum. ` : ""}Turn the switch on to give games AYANEO's 800 nits on the built-in screen.`)
     : state.edid_game_nits ? infoRow("HDR brightness not corrected", `Games see a ${state.edid_game_nits}-nit maximum. The fix is only for the built-in screen, where it takes a few seconds.`)
-    : infoRow("EDID update waiting", "Waiting for gamescope to publish the display EDID.")}
+    : infoRow("Checking HDR brightness", "Waiting for the display information from Gaming Mode.")}
   {state.screen_restart_needed && <StackedAction title="Restart Gaming Mode" description="gamescope loads display definitions only when it starts. Running games close and Steam restarts." disabled={busy} onClick={onRestart}>Restart</StackedAction>}
 </PanelSection>;
