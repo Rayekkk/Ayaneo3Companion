@@ -49,6 +49,8 @@ All notable changes to AYANEO 3 Companion, newest first.
 **TDP**
 - A limit the firmware lowers some seconds after a charger change or a wake is corrected at once where
   `ryzenadj --info` works: every check reads the limits anew instead of reusing a reading from up to 15 seconds ago.
+- Limits that the firmware lowered are set again until it works. After three failed tries, or a failed last try after
+  a charger change, they could stay lowered until the next change.
 - A change refused before anything was written (for example without the `ryzenadj` helper) gives only the reason
   instead of also reporting a failed rollback.
 - Editing the charger settings shows the charger's preset, note and Custom limits instead of the battery's; each

@@ -693,3 +693,64 @@ fn a_pending_baseline_with_an_unreadable_or_empty_boot_id_is_left_pending() {
         bench.unload().await;
     });
 }
+
+/// A write that failed says nothing about what the SMU keeps.
+#[test]
+fn a_drift_whose_writes_failed_is_brought_back_once_they_work() {
+    run(async {
+        let bench = Bench::new().saved(performance()).ready().await;
+        bench.state().smu[0] = 20.0;
+        bench.state().services = Some((0, 0, "active")); // PowerStation came and lowered it
+        for _ in 0..30 {
+            bench.pass_after(5).await;
+        }
+        assert_eq!(bench.limits(), [""; 0]);
+        bench.state().services = Some((1, 0, "inactive"));
+        for _ in 0..13 {
+            bench.pass_after(5).await;
+        }
+        assert_eq!(bench.limits(), ["30/43/45"]);
+        assert_eq!(bench.state().smu[0], 30.0);
+    });
+}
+
+/// Without a readback nothing else notices that the firmware's own limits stayed.
+#[test]
+fn the_last_look_after_a_charger_change_is_made_again_when_it_failed() {
+    run(async {
+        let bench = Bench::new().saved(performance());
+        bench.state().readback = false;
+        let bench = bench.started().await;
+        bench.after(3.0).await;
+        bench.charger(false);
+        bench.after(8.0).await;
+        bench.state().smu[0] = 28.0;
+        bench.state().code = Some(1);
+        bench.after(5.0).await;
+        bench.wrote();
+        bench.state().code = Some(0);
+        bench.after(10.0).await;
+        assert_eq!(bench.limits(), ["30/35/40"]);
+        bench.after(60.0).await;
+        assert_eq!(bench.limits(), [""; 0]);
+        bench.unload().await;
+    });
+}
+
+#[test]
+fn a_write_that_works_ends_the_wait_after_the_failed_ones() {
+    run(async {
+        let bench = Bench::new().saved(performance()).started().await;
+        bench.after(3.0).await;
+        bench.state().code = Some(1);
+        bench.charger(false);
+        bench.after(11.0).await; // three passes failed: the next is due in a minute
+        bench.state().code = Some(0);
+        bench.after(1.5).await; // the last look
+        assert_eq!(bench.state().smu, [30.0, 35.0, 40.0]);
+        bench.state().smu[0] = 20.0;
+        bench.after(10.0).await;
+        assert_eq!(bench.state().smu[0], 30.0);
+        bench.unload().await;
+    });
+}

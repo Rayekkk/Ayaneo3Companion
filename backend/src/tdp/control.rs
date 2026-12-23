@@ -533,6 +533,7 @@ impl Control {
         let owner = self.owner(op).await?;
         let mut applied = self.write_limits(op, &owner, plan.target, ac).await?;
         if applied.success {
+            self.inner().failing = None;
             let [spl, sppt, fppt] = hardware(plan.target, ac).map(|mw| mw / 1000);
             op.event("limits_applied")
                 .with(Key::Reason, reason)
@@ -633,7 +634,7 @@ impl Control {
         let applied = match pending {
             _ if !on => false,
             Some(reason) => self.reach(op, state, &plan, &now, reason).await?,
-            None => self.keep(op, &plan, now.ac).await?,
+            None => self.keep(op, state, &plan, &now).await?,
         };
         let checked = self.inner().cpu_checked;
         let due = |at| op.env.clock.now().saturating_sub(at) >= CPU_EVERY;
@@ -677,13 +678,13 @@ impl Control {
     }
 
     /// Bring the limits back when they can be read and have moved off the target. Whether it wrote.
-    async fn keep(&self, op: &Op, plan: &Plan, ac: bool) -> Result<bool, Error> {
-        let want = hardware(plan.target, ac); // the battery's ceilings are no drift
+    async fn keep(&self, op: &Op, state: Object, plan: &Plan, now: &Now) -> Result<bool, Error> {
+        let want = hardware(plan.target, now.ac); // the battery's ceilings are no drift
         let read = self.read(op, READ_AGE).await?;
         let Some(read) = read.and_then(|(_, read)| triple(&read)) else {
             return Ok(false);
         };
-        let tries = {
+        {
             let drift = &mut self.inner().drift;
             if drift.target != want {
                 *drift = Drift {
@@ -706,19 +707,9 @@ impl Control {
                 return Ok(false);
             }
             drift.tries += 1;
-            drift.tries
-        };
-        let applied = self.apply(op, plan, ac, false, Some("drift")).await?;
-        if !applied.success {
-            op.event("drift_apply_failed")
-                .warning()
-                .with(Key::Returncode, applied.code)
-                .with(Key::Reason, "hardware_unconfirmed")
-                .with(Key::Count, tries)
-                .repeat()
-                .log();
         }
-        Ok(true)
+        // one try, however often its write fails: that says nothing about what the SMU keeps
+        self.reach(op, state, plan, now, "drift").await
     }
 
     /// One look in the seconds after a charger change or a wake, when the firmware may bring its own limits late (the
@@ -737,6 +728,7 @@ impl Control {
         if read.is_some_and(|read| near(read, watts(hardware(plan.target, now.ac)))) {
             self.apply_cpu(op, &plan.cpu).await?;
         } else {
+            self.inner().pending.get_or_insert("settle"); // the passes go on when this fails
             self.apply_and_keep(op, state, &plan, &now, Some("settle"))
                 .await?;
         }
