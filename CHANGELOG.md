@@ -32,7 +32,7 @@ All notable changes to AYANEO 3 Companion, newest first.
   back as unsaved sliders and run after **Apply**.
 - On battery the panel shows the limits that really run, with boosts held to 35/40 W.
 - TDP control can be turned off also while PowerStation runs or `ryzenadj` is missing, and the page then names no preset
-  as running. Off, it says that the last limits stay until the console restarts.
+  as running. Off, it says that the last limits stay until the console restarts and a game's settings are paused.
 - The first download of `ryzenadj` is shown as a download instead of an error, and a failed one is tried again by itself.
 
 ### 🐛 Fixed

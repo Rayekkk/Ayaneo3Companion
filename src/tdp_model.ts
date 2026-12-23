@@ -163,7 +163,7 @@ export const presetNote = (key: PresetKey, table: PresetTable) => key === "custo
 // ── Power texts ───────────────────────────────────────────────────────────────
 /** The note under "Enable TDP control": who sets the limits, the limits now and the draw. `now` is in watts. */
 export function powerSummary(enabled: boolean, owner: string, label: string, now: Caps, draw: number | null | undefined): string {
-  if (!enabled) return "Off · Companion sets no limits. Any it set before stay until the console restarts.";
+  if (!enabled) return `Off · Companion sets no limits. Any it set before stay until the console restarts.${owner && owner !== "Global" ? " Game settings are paused." : ""}`;
   return `${owner}: ${label} · ${now.spl} W${draw == null ? "" : ` · drawing ${Number(draw).toFixed(1)} W`}`;
 }
 

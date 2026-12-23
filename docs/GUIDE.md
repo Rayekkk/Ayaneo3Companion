@@ -53,7 +53,8 @@ now and the live APU power.
 - **Settings for &lt;game&gt;** (while a game runs) chooses **Global**, **This game**, or
   **This game + charger** for different settings on battery and on charger. **Global** keeps
   the game's settings unused instead of deleting them.
-- Turned off, Companion sets no limits: the last ones it set stay until the console restarts.
+- Turned off, Companion sets no limits: the last ones it set stay until the console
+  restarts. A game's own settings, also those for the CPU, are paused.
 - **CPU Boost** turns turbo frequencies on or off. **CPU energy preference** leans towards CPU
   speed or leaves more power for the GPU.
 

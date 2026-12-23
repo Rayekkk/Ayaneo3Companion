@@ -859,6 +859,7 @@ test('the rules and texts of tdp_model.ts', () => {
   assert.equal(M.powerSummary(true, 'Game 1', 'Custom', now, 18.25), 'Game 1: Custom · 25 W · drawing 18.3 W');
   assert.equal(M.powerSummary(true, 'Global', 'Custom', now, null), 'Global: Custom · 25 W');
   assert.equal(M.powerSummary(false, 'Global', 'Custom', now, null), 'Off · Companion sets no limits. Any it set before stay until the console restarts.');
+  assert.match(M.powerSummary(false, 'Game 1', 'Custom', now, null), /console restarts\. Game settings are paused\.$/);
   // A game's limits are named by their values; the saved name belongs to Global.
   assert.deepEqual({ ...M.activeLimits({ spl: 15000, sppt: 25000, fppt: 30000, active_preset: 'balanced' }) },
     { spl: 15, sppt: 25, fppt: 30, global: true, label: 'Balanced' });
