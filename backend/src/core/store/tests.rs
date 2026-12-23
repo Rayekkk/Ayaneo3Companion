@@ -271,15 +271,6 @@ fn files_are_private_and_links_are_never_followed() {
     root.write("etc/main.conf", "old");
     let conf = root.0.join("etc/main.conf");
     std::fs::set_permissions(&conf, std::fs::Permissions::from_mode(0o644)).unwrap();
-    let keep = Replace {
-        keep_existing: true,
-        ..Replace::default()
-    };
-    write_file(&diag, &conf, b"new", keep).unwrap();
-    assert_eq!(
-        (mode("etc/main.conf"), root.read("etc/main.conf").as_str()),
-        (0o644, "new")
-    );
     write_file(&diag, &conf, b"x", Replace::default()).unwrap();
     assert_eq!(mode("etc/main.conf"), 0o600);
 
@@ -366,10 +357,7 @@ fn an_unconfirmed_folder_is_an_error_for_a_journal_only() {
     let path = root.0.join("var/journal.json");
     let write = |data: &[u8], strict_sync| {
         let diag = env(&root).diag;
-        let how = Replace {
-            strict_sync,
-            ..Replace::default()
-        };
+        let how = Replace { strict_sync };
         let written = write_file(&diag, &path, data, how);
         (written, diag.find("directory_durability_unconfirmed"))
     };

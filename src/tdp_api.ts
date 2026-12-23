@@ -76,7 +76,7 @@ export const notifyFailure = (title: string, err: unknown) => {
 
 // ── Live TDP readings ──────────────────────────────────────────────────────────
 
-// Must stay comfortably under _PANEL_ACTIVE_TTL_S in tdp_backend.py (90 s).
+// Must stay comfortably under PANEL_LEASE in backend/src/tdp/control.rs (90 s).
 const PANEL_LEASE_MS = 30000;
 
 /** Live limits and package draw while the page is shown; null until the first reading. */

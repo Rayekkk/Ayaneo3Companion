@@ -160,7 +160,6 @@ pub fn keep(op: &Op, data: &[u8]) -> Result<(), Error> {
     let copy = backups::folder(&op.env.root, BACKUPS)?.join(name);
     let how = Replace {
         strict_sync: true, // it is the only copy from here on
-        ..Replace::default()
     };
     write_file(&op.diag, &copy, data, how)?;
     match read(&copy, None).as_deref() == Some(data) {

@@ -437,18 +437,15 @@ fn corrupt(error: &Error) -> Error {
 /// How [`write_file`] replaces a file.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Replace {
-    /// A system file (`/etc/iwd/main.conf`): keep its mode and owner. Else it becomes private.
-    pub keep_existing: bool,
     /// A recovery journal: a folder whose change cannot be confirmed on the disk is an error, not a warning.
     pub strict_sync: bool,
 }
 
-/// Replace a file at once, never through a link (blocking).
+/// Replace a file at once by a private one, never through a link (blocking).
 pub fn write_file(diag: &Diag, path: &Path, data: &[u8], how: Replace) -> Result<(), Error> {
     plain_folder(path.parent().unwrap_or(Path::new("")))?;
-    let keep = how.keep_existing && std::fs::symlink_metadata(path).is_ok();
     let write = WriteOptions {
-        mode: (!keep).then_some(0o600),
+        mode: Some(0o600),
         no_links: Some(true),
         strict_sync: how.strict_sync,
         ..Default::default()
