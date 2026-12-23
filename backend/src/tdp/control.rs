@@ -292,9 +292,10 @@ impl Control {
         *env.power_preset.lock().unwrap_or_else(|e| e.into_inner()) = name;
     }
 
-    /// Ask who writes the limits; a stop does not wait for a hanging answer.
+    /// Ask who writes the limits; a stop does not wait for a hanging answer, and gives an undo only a second for it.
     async fn owner(&self, op: &Op) -> Result<Owner, Error> {
         const LIMIT: Duration = Duration::from_secs(5);
+        const STOPPING: Duration = Duration::from_secs(1);
         const BUS: &str = "busctl --system status org.shadowblip.PowerStation";
         const UNIT: &str = "systemctl show powerstation.service --property=ActiveState --value";
         let run = async |line: &str| {
@@ -314,10 +315,15 @@ impl Control {
                 _ => Owner::Unknown(OWNER_UNKNOWN.into()),
             })
         };
+        let late = async {
+            op.stop_asked().await;
+            tokio::time::sleep(STOPPING).await;
+        };
         let asked = tokio::select! {
             biased;
             asked = ask => asked,
             Err(stopped) = op.sleep(4 * LIMIT) => return Err(stopped),
+            () = late => Err(Error::new(dk::process::TIMED_OUT, "timed out")),
         };
         let unknown = |error| Owner::Unknown(format!("{OWNER_UNKNOWN}: {}", shown(&error)));
         Ok(asked.unwrap_or_else(unknown))

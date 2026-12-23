@@ -353,25 +353,28 @@ fn a_stop_during_a_write_leaves_the_limits_that_are_saved() {
     }
 }
 
-/// The write hung by itself; its undo hangs too when the stop comes.
+/// The write hung by itself; its undo hangs too when the stop comes, or the question who owns the limits does.
 #[test]
 fn a_stop_during_an_undo_is_quick() {
-    run(async {
-        let bench = Bench::new().with(json!({})).ready().await;
-        let began = Arc::new(tokio::sync::Notify::new());
-        bench.env.programs.hang("--stapm-limit=", began.clone());
-        let apply = bench.answer("apply_tdp", new("", [20, 25, 30], ""));
-        let stop = async {
-            began.notified().await;
-            began.notified().await;
-            let asked = tokio::time::Instant::now();
-            bench.unload().await;
-            bench.uninstall().await.unwrap();
-            asked.elapsed()
-        };
-        let (_, took) = tokio::join!(apply, stop);
-        assert!(took <= Duration::from_millis(2500), "{took:?}");
-    });
+    for hangs in ["--stapm-limit=", "org.shadowblip.PowerStation"] {
+        run(async {
+            let bench = Bench::new().with(json!({})).ready().await;
+            let began = Arc::new(tokio::sync::Notify::new());
+            bench.env.programs.hang("--stapm-limit=", began.clone());
+            let apply = bench.answer("apply_tdp", new("", [20, 25, 30], ""));
+            let stop = async {
+                began.notified().await;
+                bench.env.programs.hang(hangs, began.clone());
+                began.notified().await;
+                let asked = tokio::time::Instant::now();
+                bench.unload().await;
+                bench.uninstall().await.unwrap();
+                asked.elapsed()
+            };
+            let (_, took) = tokio::join!(apply, stop);
+            assert!(took <= Duration::from_millis(2500), "{hangs}: {took:?}");
+        });
+    }
 }
 
 /// It wrote nothing, so there is nothing to undo and no limit to check.
