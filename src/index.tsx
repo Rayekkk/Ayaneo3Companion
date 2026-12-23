@@ -136,7 +136,9 @@ const Content: FC = () => {
 
   useEffect(() => {
     if (!state || queue.dirty.current) return;
-    const { hue, saturation, value } = hexToHsv(state.controller.color);
+    // Lights found off report black, which the sliders cannot make: they start from the default.
+    const { color } = state.controller;
+    const { hue, saturation, value } = hexToHsv(color === "000000" ? DEFAULT_COLOR : color);
     desiredRgb.current = { hue, saturation, brightness: Math.min(state.controller.brightness, value) };
     setRgbEdit(desiredRgb.current);
   }, [state?.controller.color, state?.controller.brightness]);
@@ -346,13 +348,11 @@ const Content: FC = () => {
     const dimmed = hexToHsv(queue.current().color).value < 100;
     queue.apply(dimmed ? { color, brightness } : field === "color" ? { color } : { brightness }, 500);
   };
-  const setLights = (on: boolean) => {
-    const rgb_mode = on ? queue.lastRgbMode.current! : "off", { color, brightness } = queue.current();
-    // Lights found off report black, which would leave them dark.
-    if (!on || color !== "000000") { queue.apply({ rgb_mode }); return; }
-    const { hue, saturation } = hexToHsv(DEFAULT_COLOR);
-    previewRgb({ hue, saturation, brightness });
-    queue.apply({ rgb_mode, color: DEFAULT_COLOR });
+  const setRgbMode = (rgb_mode: RgbMode) => {
+    const { hue, saturation } = desiredRgb.current;
+    // Black would leave them dark, so the colour of the sliders goes along.
+    queue.apply(rgb_mode !== "off" && queue.current().color === "000000"
+      ? { rgb_mode, color: hsvToHex(hue, saturation) } : { rgb_mode });
   };
   const runVibrationTest = async () => {
     if (pendingActionRef.current || state.settings_error || state.initializing) return;
@@ -450,9 +450,9 @@ const Content: FC = () => {
 
     {activeSection === "rgb" && <PanelSection title="LED settings">
       {controllerUnavailable(state)}
-      <PanelSectionRow><ToggleField label="Stick lights" disabled={controllerBusy} checked={state.controller.rgb_mode !== "off"} onChange={setLights} /></PanelSectionRow>
+      <PanelSectionRow><ToggleField label="Stick lights" disabled={controllerBusy} checked={state.controller.rgb_mode !== "off"} onChange={on => setRgbMode(on ? queue.lastRgbMode.current! : "off")} /></PanelSectionRow>
       {state.controller.rgb_mode !== "off" && <>
-        <PanelSectionRow><DropdownItem label="LED mode" disabled={controllerBusy} selectedOption={state.controller.rgb_mode} rgOptions={rgbOptions.filter(option => option.data !== "off")} onChange={option => queue.apply({ rgb_mode: option.data as RgbMode })} /></PanelSectionRow>
+        <PanelSectionRow><DropdownItem label="LED mode" disabled={controllerBusy} selectedOption={state.controller.rgb_mode} rgOptions={rgbOptions.filter(option => option.data !== "off")} onChange={option => setRgbMode(option.data as RgbMode)} /></PanelSectionRow>
         {state.controller.rgb_mode !== "rainbow" && <>
         <PanelSectionRow><Field label={`#${state.controller.color.toUpperCase()}`} description={`${titleCase(state.controller.rgb_mode)} · ${rgbEdit.brightness}% brightness`}><span style={{ display: "block", width: "28px", height: "28px", borderRadius: "50%", background: `#${state.controller.color}`, border: "2px solid rgba(255,255,255,.55)" }} /></Field></PanelSectionRow>
         <PanelSectionRow><SlowSliderField label="Hue" disabled={controllerBusy} value={rgbEdit.hue} min={0} max={359} valueSuffix="°" className="AyaneoRgbHue" onChange={hue => previewRgb({ ...desiredRgb.current, hue })} onChangeEnd={hue => commitRgb({ ...desiredRgb.current, hue }, "color")} /></PanelSectionRow>

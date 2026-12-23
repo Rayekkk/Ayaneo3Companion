@@ -325,6 +325,21 @@ test('lights that were off before get a colour when they are turned on, and the 
   page.h.unmount();
 });
 
+test('lights that are on with black get a colour with the first change of any slider or of the mode', async () => {
+  for (const [mode, change, sent] of [
+    ['solid', page => page.move('Hue', 120), { color: '00ff00', brightness: 80 }],
+    ['pulse', page => page.move('Saturation', 0), { color: 'ffffff', brightness: 80 }],
+    ['solid', page => page.move('Brightness', 50), { color: '6600ff', brightness: 50 }],
+    ['rainbow', page => page.field('LED mode').props.onChange({ data: 'solid' }), { rgb_mode: 'solid', color: '6600ff' }],
+  ]) {
+    const page = await lighting({ rgb_mode: mode, color: '000000', brightness: 80 });
+    assert.equal(page.field('Brightness').props.value, 80);
+    change(page); await page.answer();
+    assert.deepEqual(page.sent(), [sent]);
+    page.h.unmount();
+  }
+});
+
 test('lights go back to their last mode, also when the panel was closed while they were off', async () => {
   const page = await lighting({ rgb_mode: 'rainbow' });
   page.field('Stick lights').props.onChange(false); await page.answer();
