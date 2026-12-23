@@ -105,9 +105,13 @@ fn choice(op: &Op) -> Option<bool> {
     op.env.saved.get(SAVED).ok().flatten()?.as_bool()
 }
 
-/// Bring the choice back where the firmware forgot it. Returns what is so now.
+/// Save an off that could not be saved, and bring the choice back where the firmware forgot it. Returns what is so now.
 fn restore(op: &Op, changing: &Changing) -> Result<Option<bool>, Error> {
-    let off_unsaved = changing.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut off_unsaved = changing.lock().unwrap_or_else(PoisonError::into_inner);
+    if *off_unsaved && choice(op) == Some(true) {
+        // else the next start of the plugin would turn the bypass on again
+        *off_unsaved = op.env.saved.update(&[(SAVED, Some(json!(false)))]).is_err();
+    }
     let Some(on) = choice(op).map(|on| on && !*off_unsaved) else {
         return Ok(None);
     };
@@ -461,6 +465,10 @@ mod tests {
             assert_eq!(root.read(CHARGE), "auto\n");
             std::fs::remove_file(root.0.join("settings")).unwrap();
             std::fs::rename(root.0.join("away"), root.0.join("settings")).unwrap();
+            assert_eq!(env.saved.get(SAVED).unwrap(), Some(json!(true)));
+            env.clock.advance(CHECK);
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            assert_eq!(saved(&root)[SAVED], false, "saved once the disk takes it");
             set(&power, &env, json!(true)).await.unwrap();
             root.write(CHARGE, "auto\n");
             env.clock.advance(CHECK);
