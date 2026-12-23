@@ -131,10 +131,12 @@ impl Saved {
     }
 
     /// Read the system's own CPU Boost and EPP once, before the first write (blocking). An error stops that write:
-    /// without them nothing could be given back.
+    /// without them nothing could be given back. One that cannot be read cannot be written either, so it is read later.
     pub fn capture_baseline(&self, env: &Env) -> Result<(), Error> {
-        let marker = self.raw(BASELINE)?;
-        if !flag(&marker, "pending") {
+        let mut marker = self.raw(BASELINE)?;
+        let missing = CPU_FIELDS.map(|field| (field, !marker.contains_key(field)));
+        let partly = missing[0].1 != missing[1].1;
+        if !flag(&marker, "pending") && !partly {
             return Ok(());
         }
         if let Some(after) = marker.get("after_boot") {
@@ -143,16 +145,35 @@ impl Saved {
                 return Ok(());
             }
         }
-        let now = CPU_FIELDS.map(|field| (field.to_owned(), self.cpu_now(env, field)));
-        self.save(&[(BASELINE, &Object::from_iter(now))])
+        let missing = missing.into_iter().filter(|(_, missing)| *missing);
+        let found = missing.filter_map(|(field, _)| Some((field, self.cpu_read(env, field)?)));
+        let found = Vec::from_iter(found);
+        if found.is_empty() {
+            return Ok(());
+        }
+        marker.retain(|key, _| CPU_FIELDS.contains(&key.as_str()));
+        marker.extend(found.into_iter().map(|(field, now)| (field.into(), now)));
+        self.save(&[(BASELINE, &marker)])
     }
 
     /// CPU Boost or EPP as the hardware has it, null when it cannot be changed or policies differ (blocking).
     pub fn cpu_now(&self, env: &Env, field: &str) -> Value {
-        match field {
-            BOOST => json!(Boost::read(&env.root, &*self.io).on),
-            _ => json!(Epp::read(&env.root, &*self.io).value),
-        }
+        self.cpu_read(env, field).unwrap_or_default()
+    }
+
+    /// The same, `None` when it cannot be read.
+    fn cpu_read(&self, env: &Env, field: &str) -> Option<Value> {
+        let (read, now) = match field {
+            BOOST => {
+                let boost = Boost::read(&env.root, &*self.io);
+                (boost.available, json!(boost.on))
+            }
+            _ => {
+                let epp = Epp::read(&env.root, &*self.io);
+                (epp.available, json!(epp.value))
+            }
+        };
+        read.then_some(now)
     }
 
     /// Write CPU Boost or EPP (blocking); `false`: it was so already.

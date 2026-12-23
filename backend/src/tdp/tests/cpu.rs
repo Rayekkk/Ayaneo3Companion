@@ -424,6 +424,28 @@ fn the_systems_own_values_are_read_before_the_first_write() {
     });
 }
 
+#[test]
+fn a_value_that_could_not_be_read_at_first_is_read_later_and_given_back() {
+    run(async {
+        let bench = Bench::new().started().await;
+        bench.state().broken = Some("cpufreq/boost");
+        bench.after(1.0).await;
+        assert_eq!(bench.limits().len(), 1);
+        assert_eq!(bench.file()["baseline"], json!({"epp": "77"}));
+        bench.state().broken = None;
+        bench.hardware("0", "77");
+        let on = bench.call("set_cpu_boost", change(true)).await;
+        assert_eq!(
+            (on["ok"].clone(), bench.cpu()),
+            (json!(true), "1 77".into())
+        );
+        let own = json!({"cpu_boost_enabled": false, "epp": "77"});
+        assert_eq!(bench.file()["baseline"], own);
+        bench.uninstall().await.unwrap();
+        assert_eq!(bench.cpu(), "0 77");
+    });
+}
+
 /// A CPU that is offline keeps its policy folder, but its files cannot be read.
 #[test]
 fn an_offline_policy_is_left_out() {
