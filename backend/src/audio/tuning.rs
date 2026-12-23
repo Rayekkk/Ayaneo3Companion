@@ -9,7 +9,9 @@ use std::path::PathBuf;
 use dk::Error;
 use dk::fs::{Content, WriteOptions};
 
-use super::mixer::{Amplifiers, Playback, Profile, card, known_card, protected, quietly};
+use super::mixer::{
+    Amplifiers, Playback, Profile, calibration_loaded, card, known_card, protected, quietly,
+};
 use crate::core::{Op, Root};
 use crate::diag::shown;
 
@@ -202,15 +204,19 @@ pub async fn apply(op: &Op, playback: Playback) -> Result<Option<String>, Error>
     switch(op, card, playback, &before, FOLDER).await
 }
 
-/// Give the kernel its default back when it looks in our folder, load what SteamOS uses, and delete the folder.
+/// Give the kernel its default back when it looks in our folder, load what SteamOS uses, and delete the folder. It is
+/// loaded too where a calibration left the firmware that does not protect the speakers.
 pub async fn remove(op: &Op) -> Result<Option<String>, Error> {
     op.require("audio tuning")?;
-    let warning = match points_to_us(op).await? {
-        true => {
-            let card = known_card(op).await?;
-            switch(op, card, Playback::MayStop, FOLDER, "").await?
-        }
-        false => None,
+    let path = kernel_looks_in(op).await?;
+    let warning = if path == FOLDER {
+        let card = known_card(op).await?;
+        switch(op, card, Playback::MayStop, FOLDER, "").await?
+    } else if calibration_loaded(op).await == Some(true) {
+        let card = known_card(op).await?;
+        switch(op, card, Playback::MayStop, &path, &path).await?
+    } else {
+        None
     };
     op.blocking(|op| delete(&op.env.root)).await?;
     Ok(warning)
@@ -219,16 +225,15 @@ pub async fn remove(op: &Op) -> Result<Option<String>, Error> {
 /// The same without a reload, so sound goes on: the DSPs keep what they have until something loads them again.
 pub async fn forget(op: &Op) -> Result<(), Error> {
     op.require("audio tuning")?;
-    if points_to_us(op).await? {
+    if kernel_looks_in(op).await? == FOLDER {
         point_kernel(op, "").await?;
     }
     op.blocking(|op| delete(&op.env.root)).await
 }
 
-async fn points_to_us(op: &Op) -> Result<bool, Error> {
+async fn kernel_looks_in(op: &Op) -> Result<String, Error> {
     let path = op.blocking(|op| kernel_path(&op.env.root)).await;
-    path.map(|path| path == FOLDER)
-        .map_err(|_| Error::refusal("cannot safely read the kernel audio firmware path"))
+    path.map_err(|_| Error::refusal("cannot safely read the kernel audio firmware path"))
 }
 
 fn delete(root: &Root) -> Result<(), Error> {

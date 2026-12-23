@@ -620,6 +620,31 @@ fn a_restart_protects_speakers_left_on_calibration_firmware() {
     });
 }
 
+/// After an update the kernel does not look in our folder any more, but the amplifiers keep their firmware.
+#[test]
+fn turning_the_tuning_off_also_takes_the_calibration_firmware_away() {
+    run(async {
+        let mut console = Console::new();
+        console.call("set_audio_fix", &[json!(true)]).await.unwrap();
+        console.sim.lock().unwrap().dsps = [(true, 1); 2];
+        let (op, _) = console.op(Kind::Cleanup);
+        console.audio.uninstall(op).await.unwrap();
+        console.audio = Audio::new(&console.env);
+        console.rule(OFF_L, 2, Does::Fails); // the load and its undo
+        console.start().await;
+        let state = console.after(3).await;
+        let text = state["audio_fix_error"].as_str().unwrap();
+        assert!(text.starts_with(UNPROTECTED), "{text}");
+        console
+            .call("set_audio_fix", &[json!(false)])
+            .await
+            .unwrap();
+        assert_eq!(console.dsps(), [(true, 0); 2]);
+        assert_eq!(console.kernel(), "\n");
+        assert_eq!(console.audio.state()["audio_profile"], GENERIC);
+    });
+}
+
 /// An unreadable DSP profile could hide the calibration firmware, so it must not let the monitor keep sound playing
 /// instead of loading protection.
 #[test]
