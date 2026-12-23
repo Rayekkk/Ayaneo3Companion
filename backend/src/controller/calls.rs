@@ -23,6 +23,7 @@ const PULSE: u16 = 500;
 /// The vendor node after the controller got its power back.
 const APPEARS: Duration = Duration::from_secs(5);
 const BUTTON_FIX: &str = "button_fix_enabled";
+const BASELINE: &str = "controller_baseline";
 
 fn refusal(text: &str) -> Error {
     Error::refusal(text)
@@ -31,17 +32,6 @@ fn refusal(text: &str) -> Error {
 fn settings_undone(error: &Error, failures: &[String]) -> Error {
     let restored = "previous hardware settings restored";
     undone(error, failures, restored, "hardware rollback failed")
-}
-
-/// What is saved with the user's choice. The first one also keeps what the controller had, which an uninstall brings
-/// back; its gain is the one the kernel gives every pad.
-fn choices(owned: Owned, before: &Config, after: &Config) -> Vec<(&'static str, Option<Value>)> {
-    let mut values = vec![("controller", Some(after.json()))];
-    if owned != Owned::Everything {
-        let found = before.with_gain(100);
-        values.push(("controller_baseline", Some(found.json())));
-    }
-    values
 }
 
 /// `set_controller`: merge the given fields into the choices and apply them.
@@ -72,6 +62,14 @@ pub fn set_controller(
     };
     let after = before.with(fields);
     let gain_changes = after.ff_gain != before.ff_gain;
+    // The first choice also keeps what the controller had, which an uninstall brings back; its gain is the one the
+    // kernel gives every pad. Before the write: a plugin killed after it would take its own look for the controller's.
+    let first = owned != Owned::Everything;
+    let original = before.with_gain(100);
+    let kept_before = op.env.saved.get(BASELINE)?;
+    if first {
+        op.env.saved.update(&[(BASELINE, Some(original.json()))])?;
+    }
     // only a confirmation for the hand: it never keeps a setting from being applied
     let pulse = |session: &mut Session, config: &Config| {
         if feedback && let Err(error) = session.pulse(config, PULSE) {
@@ -91,16 +89,21 @@ pub fn set_controller(
         if gain_changes {
             session.set_gain(after.ff_gain)?;
         }
-        op.env.saved.update(&choices(owned, &before, &after))
+        op.env.saved.update(&[("controller", Some(after.json()))])
     });
     if let Err(error) = applied {
         // both devices, also when the first one fails
         let mut failures = vec![];
-        if let Err(error) = session.write(&mut talk, &old_look) {
+        let back = session.write(&mut talk, &old_look);
+        if first && back.is_err() {
+            // it may show the refused change from now on: an uninstall and the next change need what it had before
+            desk.state().original = Some(original);
+        } else if first && let Err(error) = op.env.saved.update(&[(BASELINE, kept_before)]) {
+            let event = op.event("controller_baseline_not_removed").warning();
+            event.error(&error).log();
+        }
+        if let Err(error) = back {
             failures.push(format!("firmware: {}", shown(&error)));
-            if owned != Owned::Everything {
-                keep_original(op, desk, before.with_gain(100));
-            }
         }
         if gain_changes && let Err(error) = session.set_gain(before.ff_gain) {
             failures.push(format!("FF Gain: {}", shown(&error)));
@@ -117,17 +120,6 @@ pub fn set_controller(
         session.store(&mut talk);
     }
     Ok(())
-}
-
-/// The controller may show the refused change from now on: an uninstall and the next change need what it had before it.
-/// Saved too, for a restart in between.
-fn keep_original(op: &Op, desk: &Desk, original: Config) {
-    desk.state().original = Some(original);
-    let baseline = [("controller_baseline", Some(original.json()))];
-    if let Err(error) = op.env.saved.update(&baseline) {
-        let event = op.event("controller_baseline_not_saved").warning();
-        event.error(&error).log();
-    }
 }
 
 /// `set_vibration_gain`: the gain alone needs no command that changes the controller.
@@ -435,7 +427,7 @@ pub fn give_power(op: &Op, desk: &Desk) -> Result<(), Error> {
 /// when this plugin had set them. Everything is sent before the one slow store, which the controller ends by itself.
 pub fn give_back(op: &Op, desk: &Desk, buttons: bool) -> Result<(), Error> {
     let saved = |key| op.env.saved.get(key).ok().flatten();
-    let baseline = saved("controller_baseline").filter(Value::is_object);
+    let baseline = saved(BASELINE).filter(Value::is_object);
     let baseline = baseline.map(|found| Config::saved(&found));
     // chosen while the controller could not be read there is no baseline: then the one the kernel gives every pad
     let gain = match &baseline {
@@ -467,7 +459,7 @@ pub fn give_back(op: &Op, desk: &Desk, buttons: bool) -> Result<(), Error> {
     done?;
     // of a change that could not be taken back; now it is, and what the controller gets later is not ours to undo
     if baseline.is_some() && Owned::of(saved("controller").as_ref()) != Owned::Everything {
-        op.env.saved.update(&[("controller_baseline", None)])?;
+        op.env.saved.update(&[(BASELINE, None)])?;
     }
     Ok(())
 }

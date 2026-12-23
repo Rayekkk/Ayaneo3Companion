@@ -133,6 +133,52 @@ fn a_change_the_controller_does_not_confirm_is_not_saved() {
     });
 }
 
+/// Killed after the controller took the first change ever and before that change is saved.
+#[test]
+fn what_the_controller_had_is_saved_before_the_first_change_reaches_it() {
+    run(async {
+        let console = Console::new();
+        let file = console.path("settings/settings.json");
+        let at_write = Arc::new(Mutex::new(None));
+        let seen = at_write.clone();
+        console.firmware.lock().during = Some(Box::new(move |frame| {
+            if frame[4] == 0x09 {
+                *seen.lock().unwrap() = Some(std::fs::read_to_string(&file).unwrap());
+            }
+        }));
+        let change = json!({"color": "ff0000"});
+        console.call("set_controller", change).await.unwrap();
+        let left = at_write.lock().unwrap().take().unwrap();
+        let again = Console::saved(serde_json::from_str(&left).unwrap());
+        again.firmware.lock().report = console.firmware.lock().report;
+        again.run_for(20);
+        let change = json!({"brightness": 40});
+        again.call("set_controller", change).await.unwrap();
+        assert_eq!(again.settings()["controller_baseline"], found().json());
+        let end = again.op(Kind::Cleanup);
+        again.controller.uninstall(end).await.unwrap();
+        assert!(again.shows(&found()));
+    });
+}
+
+#[test]
+fn a_first_change_that_was_taken_back_leaves_the_settings_as_they_were() {
+    run(async {
+        for saved in [json!({}), json!({"controller_baseline": red().json()})] {
+            let console = Console::saved(saved.clone());
+            if saved != json!({}) {
+                console.firmware.lock().show(&red().look());
+            }
+            console.firmware.lock().forgets = true;
+            let change = console.call("set_controller", json!({"color": "0000ff"}));
+            let error = change.await.unwrap_err();
+            let text = error.message();
+            assert!(text.ends_with("; previous hardware settings restored"));
+            assert_eq!(console.settings(), saved);
+        }
+    });
+}
+
 /// The controller takes the first change ever and then answers nothing more, so it cannot be taken back. 1.5.0 kept what
 /// it had read first.
 #[test]
