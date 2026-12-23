@@ -826,6 +826,12 @@ test('the panel names what runs now from get_settings.running, and falls back wi
   h.responses.get_settings = ok({ ...saved, running: { ...running, spl: 30, sppt: 43, fppt: 45, preset: 'performance' } });
   h.visible(false); await settle(); h.visible(true); await settle(); h.render();
   assert.match(enableDescription(h), /^Global: Performance · 30 W/);
+  // gone at once after a change that worked, also of the same limits
+  const held = value => { h.responses.get_settings = ok({ ...saved, running: { ...running, held: value } }); };
+  held(false); h.visible(false); await settle(); h.visible(true); await settle();
+  assert.match(enableDescription(h), /^Global: Silent · 12 W.* · not held by the firmware$/);
+  held(true); pickPreset(h, 'silent'); await settle(); h.render(); await settle();
+  assert.doesNotMatch(enableDescription(h), /not held/);
   h.unmount();
   const g = mount({ game: 111, responses: { get_settings: ok({ ...saved, running: { ...running, game: true, preset: 'custom', spl: 25 } }) } }); await ready(g);
   assert.match(enableDescription(g), /^Game 111: Custom · 25 W/); g.unmount();
@@ -891,6 +897,7 @@ test('the rules and texts of tdp_model.ts', () => {
   const now = { spl: 25, sppt: 30, fppt: 35 };
   assert.equal(M.powerSummary(true, 'Game 1', 'Custom', now, 18.25), 'Game 1: Custom · 25 W · drawing 18.3 W');
   assert.equal(M.powerSummary(true, 'Global', 'Custom', now, null), 'Global: Custom · 25 W');
+  assert.equal(M.powerSummary(true, 'Global', 'Custom', { ...now, held: false }, 18.25), 'Global: Custom · 25 W · drawing 18.3 W · not held by the firmware');
   assert.equal(M.powerSummary(false, 'Global', 'Custom', now, null), 'Off · Companion sets no limits. Any it set before stay until the console restarts.');
   assert.match(M.powerSummary(false, 'Game 1', 'Custom', now, null), /console restarts\. Game settings are paused\.$/);
   // A game's limits are named by their values; the saved name belongs to Global.

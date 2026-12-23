@@ -59,8 +59,7 @@ fn the_batterys_ceilings_lower_the_write_and_what_runs_but_not_the_choice() {
         assert_eq!([mw(saved, ""), mw(saved, "active_")], [[30, 43, 45]; 2]);
         bench.pass_after(5).await;
         let running = &bench.call("get_settings", json!([])).await["running"];
-        let expected =
-            json!({"spl": 30, "sppt": 35, "fppt": 40, "preset": "performance", "game": false});
+        let expected = json!({"spl": 30, "sppt": 35, "fppt": 40, "preset": "performance", "game": false, "held": true});
         assert_eq!(running, &expected);
         bench.wrote();
         bench.pass_after(5).await;

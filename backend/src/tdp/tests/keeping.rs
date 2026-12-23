@@ -228,6 +228,84 @@ fn a_limit_the_smu_does_not_keep_is_left_after_three_tries_until_it_moves() {
     });
 }
 
+/// Whether the panel may name the limits as running.
+async fn held(bench: &Bench) -> bool {
+    bench.call("get_settings", json!([])).await["running"]["held"] != false
+}
+
+/// A single refusal is only tried again; from the third the panel says so, until any write works.
+#[test]
+fn limits_that_ryzenadj_refuses_are_not_named_as_held() {
+    run(async {
+        for what in ["start", "game", "charger", "wake"] {
+            let profile = limits("", [10, 15, 20], json!({"preset": "silent"}));
+            let mut saved = performance();
+            saved["game_profiles"] = json!({"7": profile});
+            let bench = Bench::new().saved(saved);
+            bench.state().code = Some(i32::from(what == "start"));
+            let bench = bench.ready().await;
+            bench.state().code = Some(1);
+            match what {
+                "game" => bench.play("7"),
+                "charger" => bench.charger(false),
+                "wake" => bench.env.clock.sleep_until(Some(Duration::from_secs(600))),
+                _ => {}
+            }
+            if what != "start" {
+                assert!(held(&bench).await, "{what}");
+                bench.pass_after(5).await;
+            }
+            assert!(held(&bench).await, "{what}: one refusal");
+            for _ in 0..2 {
+                bench.pass_after(5).await;
+            }
+            assert!(!held(&bench).await, "{what}: refused three times");
+            bench.pass_after(5).await;
+            assert!(!held(&bench).await, "{what}: not tried yet");
+            bench.state().code = Some(0);
+            bench.pass_after(60).await;
+            assert!(held(&bench).await, "{what}: it worked");
+        }
+    });
+}
+
+/// The user sets the same limits again: that they were not kept before says nothing about them now.
+#[test]
+fn limits_the_smu_does_not_keep_are_held_again_with_the_next_write() {
+    run(async {
+        let bench = Bench::new().saved(performance()).ready().await;
+        let machine = bench.machine.clone();
+        bench.state().smu[1] = 35.0;
+        bench.state().hook = Some(Box::new(move |what| {
+            if what.ends_with("--info") {
+                machine.state().smu[1] = 35.0;
+            }
+        }));
+        for _ in 0..3 {
+            bench.pass_after(5).await;
+            assert!(held(&bench).await, "still tried");
+        }
+        bench.pass_after(5).await;
+        assert!(!held(&bench).await);
+        let same = async || {
+            let same = new("", [30, 43, 45], "performance");
+            bench.call("apply_tdp", same).await;
+        };
+        same().await;
+        assert!(held(&bench).await);
+        bench.pass_after(5).await;
+        assert!(!held(&bench).await, "lowered again");
+        bench.state().hook = None;
+        same().await;
+        bench.wrote();
+        for _ in 0..20 {
+            bench.pass_after(5).await;
+            assert!(held(&bench).await);
+        }
+        assert_eq!(bench.limits(), [""; 0]);
+    });
+}
+
 /// One decision goes by one read of the charger; what changes meanwhile is the next one's.
 #[test]
 fn a_charger_that_leaves_during_a_write_is_followed_by_another() {
@@ -513,7 +591,7 @@ fn a_target_whose_active_save_failed_is_saved_by_a_later_pass() {
         assert_eq!(mw(&bench.file()["settings"], "active_"), [25, 28, 35]);
         bench.pass_after(5).await;
         let running = &bench.call("get_settings", json!([])).await["running"];
-        let expected = json!({"spl": 15, "sppt": 18, "fppt": 25, "preset": "custom", "game": true});
+        let expected = json!({"spl": 15, "sppt": 18, "fppt": 25, "preset": "custom", "game": true, "held": true});
         assert_eq!(running, &expected);
         assert_eq!(mw(&bench.file()["settings"], "active_"), [15, 18, 25]);
     });

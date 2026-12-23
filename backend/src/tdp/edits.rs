@@ -61,7 +61,8 @@ impl Control {
         let profiles = self.saved.profiles(PROFILES)?;
         let game = self.now(op).await?.game;
         let ac = self.inner().ac == Some(true);
-        let running = limits::running(&state, profile_of(&profiles, &game), ac);
+        let mut running = limits::running(&state, profile_of(&profiles, &game), ac);
+        running["held"] = json!(self.held());
         state.insert("running".into(), running);
         Ok(Value::Object(state))
     }

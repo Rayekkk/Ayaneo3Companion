@@ -18,7 +18,7 @@ export interface CapsState { tdpAvailable: boolean; helperRetryAvailable: boolea
 /** @public The panel tests read the compiled module's exports. */
 export interface TdpValues { spl_limit?: number; sppt_limit?: number; fppt_limit?: number; package_draw?: number; source?: string }
 export interface TdpInfo extends Result<never> { values?: TdpValues; sample_age_seconds?: number | null }
-export interface RunningLimits { spl: number; sppt: number; fppt: number; preset: PresetKey; game: boolean }
+export interface RunningLimits { spl: number; sppt: number; fppt: number; preset: PresetKey; game: boolean; held?: boolean }
 export interface SettingsLimits {
   enabled?: boolean; running?: RunningLimits; spl?: number; sppt?: number; fppt?: number;
   active_spl?: number; active_sppt?: number; active_fppt?: number; active_preset?: string;
@@ -161,10 +161,12 @@ export const presetNote = (key: PresetKey, table: PresetTable) => key === "custo
   : `${PRESET_LABELS[key]} · ${table[key as Exclude<PresetKey, "custom">].spl} W (boost ${table[key as Exclude<PresetKey, "custom">].sppt}/${table[key as Exclude<PresetKey, "custom">].fppt} W)`;
 
 // ── Power texts ───────────────────────────────────────────────────────────────
-/** The note under "Enable TDP control": who sets the limits, the limits now and the draw. `now` is in watts. */
-export function powerSummary(enabled: boolean, owner: string, label: string, now: Caps, draw: number | null | undefined): string {
+/** The note under "Enable TDP control": who sets the limits, the limits now, the draw and
+ *  whether the console refuses them (`held` false). `now` is in watts. */
+export function powerSummary(enabled: boolean, owner: string, label: string, now: Caps & { held?: boolean }, draw: number | null | undefined): string {
   if (!enabled) return `Off · Companion sets no limits. Any it set before stay until the console restarts.${owner && owner !== "Global" ? " Game settings are paused." : ""}`;
-  return `${owner}: ${label} · ${now.spl} W${draw == null ? "" : ` · drawing ${Number(draw).toFixed(1)} W`}`;
+  return `${owner}: ${label} · ${now.spl} W${draw == null ? "" : ` · drawing ${Number(draw).toFixed(1)} W`}${
+    now.held === false ? " · not held by the firmware" : ""}`;
 }
 
 /** The note under "Settings for <game>"; use is "global", "game" or "charger". */

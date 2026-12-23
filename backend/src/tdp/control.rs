@@ -41,6 +41,8 @@ const READ_AGE: Duration = Duration::from_secs(3);
 const TOLERANCE_W: f64 = 1.0;
 /// So many tries to bring back a limit the SMU does not keep; then it is left until the limits move again.
 const DRIFT_TRIES: u32 = 3;
+/// So many refusals in a row before the panel stops naming the limits as held: a single one is only tried again.
+const REFUSALS: u32 = 3;
 
 /// The moment a decision is made for.
 #[derive(Clone, Debug)]
@@ -77,6 +79,8 @@ pub struct Applied {
     pub success: bool,
     pub error: String,
     pub code: i32,
+    /// RyzenAdj was asked; else somebody else sets the limits or it is not there.
+    asked: bool,
     /// What CPU Boost and EPP, applied after the limits, could not do.
     pub cpu_errors: Vec<String>,
 }
@@ -122,6 +126,8 @@ struct Drift {
     tries: u32,
     /// What was accepted after [`DRIFT_TRIES`].
     settled: Option<[f64; 3]>,
+    /// The last look saw that this is not the target; no write since.
+    lost: bool,
 }
 
 #[derive(Default)]
@@ -153,6 +159,8 @@ pub struct Inner {
     moves: u64,
     cpu_checked: Option<Duration>,
     failing: Option<Failing>,
+    /// How often in a row RyzenAdj refused what should run.
+    refused: u32,
     drift: Drift,
     /// The limits as last read, and when; gone with every write.
     read: Option<(Duration, Object)>,
@@ -454,7 +462,13 @@ impl Control {
                 return Ok(Applied::refused(UNAVAILABLE));
             }
             Err(error) if error.name() == STOPPED => Err(error),
-            Err(error) => return Ok(Applied::refused(shown(&error))), // it did not even start
+            Err(error) => {
+                // it did not even start
+                return Ok(Applied {
+                    asked: true,
+                    ..Applied::refused(shown(&error))
+                });
+            }
         };
         self.inner().writes += 1; // also one that a stop ended: it may have set some
         let ran = ran?;
@@ -462,6 +476,7 @@ impl Control {
             success: ran.code == 0,
             error: ran.stderr,
             code: ran.code,
+            asked: true,
             cpu_errors: vec![],
         })
     }
@@ -545,7 +560,10 @@ impl Control {
         let owner = self.owner(op).await?;
         let mut applied = self.write_limits(op, &owner, plan.target, ac).await?;
         if applied.success {
-            self.inner().failing = None;
+            {
+                let mut inner = self.inner();
+                (inner.failing, inner.refused, inner.drift.lost) = (None, 0, false);
+            }
             let [spl, sppt, fppt] = hardware(plan.target, ac).map(|mw| mw / 1000);
             op.event("limits_applied")
                 .with(Key::Reason, reason)
@@ -573,6 +591,7 @@ impl Control {
     ) -> Result<Applied, Error> {
         let applied = self.apply(op, plan, now.ac, false, reason).await?;
         if !applied.success {
+            self.inner().refused += u32::from(applied.asked);
             op.event("limits_apply_failed")
                 .warning()
                 .with(Key::Returncode, applied.code)
@@ -689,6 +708,12 @@ impl Control {
         applied.map(|_| true)
     }
 
+    /// Whether the console takes and keeps the limits, as far as is known.
+    pub fn held(&self) -> bool {
+        let inner = self.inner();
+        inner.refused < REFUSALS && !inner.drift.lost
+    }
+
     /// Bring the limits back when they can be read and have moved off the target. Whether it wrote.
     async fn keep(&self, op: &Op, state: Object, plan: &Plan, now: &Now) -> Result<bool, Error> {
         let want = hardware(plan.target, now.ac); // the battery's ceilings are no drift
@@ -706,16 +731,17 @@ impl Control {
             }
             if let Some(settled) = drift.settled {
                 if near(read, settled) {
+                    drift.lost = !near(read, watts(want));
                     return Ok(false);
                 }
                 (drift.settled, drift.tries) = (None, 0);
             }
             if near(read, watts(want)) {
-                drift.tries = 0;
+                (drift.tries, drift.lost) = (0, false);
                 return Ok(false);
             }
             if drift.tries >= DRIFT_TRIES {
-                drift.settled = Some(read);
+                (drift.settled, drift.lost) = (Some(read), true);
                 return Ok(false);
             }
             drift.tries += 1;
