@@ -315,7 +315,15 @@ test('eight points in percent, stop/deadband, dirty scopes, CAS/failures/late re
     [s=>{s.settings.enabled=true;s.telemetry.active=true;s.active_curve='performance';},['Performance TDP curve','Turn off to return the fan to automatic.']],
     [s=>{s.readings.automatic=false;},['Another app controls the fan',undefined]],
     [s=>{s.telemetry.automatic=false;},['Returning fan to automatic…','No action needed.']],
-    [s=>{s.settings.assign_tdp_presets=false;},['Automatic','Uses your saved global curve.']],
+    // The switch is grey while another app holds the fan: the text says what does help, and names a reason once.
+    [s=>{s.error='Fan stalled.';s.ownership={blocked:true,state:'foreign_owner',reason:'hhd controls the fan.'};},
+      ['Turned off after an error','Fan stalled. hhd controls the fan. Close or uninstall it, then turn Fan Control on.']],
+    [s=>{s.error='hhd controls the fan.';s.ownership={blocked:true,state:'foreign_owner',reason:'hhd controls the fan.'};},
+      ['Turned off after an error','hhd controls the fan. Close or uninstall it, then turn Fan Control on.']],
+    [s=>{s.error='Fan stalled.';s.ownership={blocked:true,state:'unavailable',reason:'Fan fan1_input read failed.'};},
+      ['Turned off after an error','Fan stalled. Fan fan1_input read failed.']],
+    [s=>{s.settings.assign_tdp_presets=false;},['Automatic','Turn on to use your saved curve.']],
+    [s=>{s.settings.assign_tdp_presets=true;},['Automatic','Turn on to use your saved curve, or the one of the TDP preset in use.']],
   ];
   for(const [change,[headline,detail],startingFor] of cases){const r=status(change,startingFor);assert.deepEqual([r.headline,r.detail||undefined],[headline,detail],headline);}
   assert.equal(late.exports.fanSummary(undefined),'APU — · — RPM · Reading fan…');
@@ -472,13 +480,32 @@ test('an answer that comes before the first change is drawn does not undo it', a
   }
 });
 
-test('turning off curve assignments discards drafts of other scopes', async () => {
+test('the page opens on the curve that runs and stays on the chosen one',async()=>{
+  const runs=json(initial);runs.settings.enabled=true;runs.active_curve='silent';runs.telemetry={active:true,automatic:false};
+  const scope=h=>label(h.render(),'Curve').props.selectedOption;
+  const h=harness(runs);h.render();await flush();
+  assert.equal(scope(h),'silent');
+  h.foreign(s=>{s.active_curve='balanced';});h.poll();await flush();
+  assert.equal(scope(h),'silent','another preset that starts never moves the editor');h.unmount();
+  const off=harness({...runs,settings:{...runs.settings,enabled:false}});off.render();await flush();
+  assert.equal(scope(off),'global','nothing of ours runs');off.unmount();
+});
+
+test('curve assignments stay on while a curve that would be hidden has unsaved changes', async () => {
   const h=harness();let check;const props={guardLeave:fn=>{check=fn;}};
   h.render(props);await flush();let tree=h.render(props);
   label(tree,'Curve').props.onChange({data:'silent'});tree=h.render(props);
   find(tree,n=>n.type===h.exports.CurveGraph).props.edit(1,35,0);tree=h.render(props);
   label(tree,'Curve').props.onChange({data:'global'});tree=h.render(props);
-  label(tree,'Assign curves to TDP presets').props.onChange(false);await flush();tree=h.render(props);
+  const toggle=()=>label(tree,'Assign curves to TDP presets').props;
+  assert.equal(toggle().description,'Save or discard your curve changes first.');
+  assert.notEqual(toggle().disabled,true,'the last row keeps the focus');
+  toggle().onChange(false);await flush();tree=h.render(props);
+  assert.equal(h.getState().settings.assign_tdp_presets,true);
+  assert.ok(label(tree,'Curve').props.rgOptions.some(o=>/^Silent.*unsaved/.test(o.label)),'the draft is still there');
+  label(tree,'Curve').props.onChange({data:'silent'});tree=h.render(props);
+  button(tree,'Discard changes').props.onClick();tree=h.render(props);
+  toggle().onChange(false);await flush();tree=h.render(props);
   assert.equal(h.getState().settings.assign_tdp_presets,false);
   assert.equal(label(tree,'Curve'),undefined,'turning assignments off hides the scope list');
   assert.equal(check(),null,'leaving asks nothing about a draft the hidden scope can no longer reach');

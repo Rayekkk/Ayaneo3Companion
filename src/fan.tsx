@@ -42,7 +42,7 @@ const timed = async (operation: () => Promise<Result<FanState>>) => {
 const setEnabled = (enabled: boolean) => timed(() => requestEnabled(enabled));
 const saveCurve = (scope: string, curve: Curve | null, revision: number) => timed(() => requestCurve(scope, curve, revision));
 const saveAssignments = (enabled: boolean, revision: number) => timed(() => requestAssignments(enabled, revision));
-const ASSIGNMENT_NOTE = "Each Companion TDP preset can have its own curve (not Steam's Performance setting). Others use the global curve.";
+const ASSIGNMENT_NOTE = "Each Companion TDP preset can have its own curve (not Steam's Performance setting). Others use the global curve. Works only while TDP control is on.";
 let chain: Promise<void> = Promise.resolve();
 export const getFanState = async (wanted = () => true) => {
   await chain;
@@ -195,6 +195,9 @@ export const FanPage: FC<{viewVisible?: boolean; isViewVisible?: () => boolean; 
   const accept = (next: FanState) => {
     if (!mounted.current) return;
     if (next.settings.revision < acceptedRevision.current) return;
+    // The page opens on the curve that runs; later answers never change the choice.
+    if (acceptedRevision.current < 0 && !initialEditor && next.settings.enabled && next.settings.assign_tdp_presets
+        && next.presets.includes(next.active_curve ?? "")) { scopeRef.current = next.active_curve!; setScope(scopeRef.current); }
     acceptedRevision.current = next.settings.revision;
     if (dirtyRef.current) stash();
     // Another curve, a fault or a switch changes the revision too: only a draft whose own curve somebody else changed
@@ -291,6 +294,8 @@ export const FanPage: FC<{viewVisible?: boolean; isViewVisible?: () => boolean; 
   };
   const discard = () => {delete drafts.current[scope];load(scope,status);};
   const assignmentMode = !!status.settings.assign_tdp_presets;
+  // The switch hides the preset curves, so a draft on any of them has to be saved or discarded first.
+  const anyDirty = dirty || Object.values(drafts.current).some(entry => entry.dirty);
   const matchingTemplate=Object.entries(status.templates ?? {}).find(([,points])=>points.length===draft.length && points.every(([t,p],i)=>t===draft[i][0] && p===draft[i][1]))?.[0] ?? "";
   const templateOptions=[...(!matchingTemplate ? [{data:"",label:"Edited curve"}] : []),...Object.keys(status.templates ?? {}).map(name=>({data:name,label:title(name)}))];
   const applyTemplate = (name: string) => {
@@ -378,9 +383,9 @@ export const FanPage: FC<{viewVisible?: boolean; isViewVisible?: () => boolean; 
     <PanelSection title="Settings">
       {/* The page's last row is never disabled, so focus never falls off the page; mutate() ignores it while another change runs. */}
       <PanelSectionRow><ToggleField label="Assign curves to TDP presets" checked={assignmentMode}
-        description={failure("assign") ?? (dirty || status.needs_curve_review ? "Save or discard your curve changes first."
+        description={failure("assign") ?? (anyDirty || status.needs_curve_review ? "Save or discard your curve changes first."
           : <span data-fan-assignment-note="true">{ASSIGNMENT_NOTE}</span>)}
-        onChange={enabled => { if (!dirty && !status.needs_curve_review) switchAssignments(enabled); }} /></PanelSectionRow>
+        onChange={enabled => { if (!anyDirty && !status.needs_curve_review) switchAssignments(enabled); }} /></PanelSectionRow>
     </PanelSection>
   </div>;
 };

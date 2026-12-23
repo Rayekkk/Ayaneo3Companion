@@ -44,6 +44,7 @@ fn settings() -> impl Strategy<Value = Settings> {
             global,
             presets: names.into_iter().zip(curves).collect(),
             assign,
+            stopped: if enabled { "" } else { "Fan stalled." }.into(),
         },
     )
 }
@@ -106,7 +107,9 @@ proptest! {
         let (key, saved) = with_other(settings.to_json(), &which, other);
         if let Ok(read) = Settings::parse(&saved) {
             let left_out = saved.get(&key).is_none() && key == "assign_tdp_presets";
-            prop_assert!(left_out || read.to_json() == saved, "{}", saved);
+            // a reason is only text to show
+            let same = key == "stopped" || read.to_json() == saved;
+            prop_assert!(left_out || same, "{}", saved);
         }
         let mut unknown = settings.to_json();
         unknown["presets"]["turbo"] = json!(BALANCED);

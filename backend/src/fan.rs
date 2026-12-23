@@ -246,6 +246,14 @@ impl Control {
         settings
     }
 
+    /// The settings with the fan turned off by an error, which the next start still shows.
+    fn stopped(&self, reason: &str) -> Settings {
+        self.revised(|settings| {
+            settings.enabled = false;
+            settings.stopped = reason.into();
+        })
+    }
+
     async fn load(&self, op: &Op) {
         let known = self.store.borrow().clone();
         let read = op.blocking(move |op| {
@@ -560,7 +568,7 @@ impl Control {
 
     /// The fan stays off from now on, also when that cannot be saved.
     async fn save_off(&self, op: &Op, mut reason: String) {
-        let off = self.revised(|settings| settings.enabled = false);
+        let off = self.stopped(&reason);
         self.forget_applied();
         if let Err(error) = self.persist(op, off.clone()).await {
             self.now.borrow_mut().settings = off;
@@ -632,6 +640,10 @@ impl Control {
             let _changing = self.changing.lock().await;
             self.set_error("");
             self.load(op).await;
+            let mut now = self.now.borrow_mut();
+            if now.error.is_empty() {
+                now.error = now.settings.stopped.clone();
+            }
         }
         if let Err(error) = op.require(FAN_CONTROL) {
             return self.set_error(shown(&error)); // the core starts nothing on another console
@@ -867,7 +879,12 @@ impl Control {
         if enabled {
             self.may_enable(op).await?;
         }
-        let wanted = self.revised(|settings| settings.enabled = enabled);
+        let wanted = self.revised(|settings| {
+            settings.enabled = enabled;
+            if enabled {
+                settings.stopped.clear();
+            }
+        });
         let unstarted = self.client().is_none();
         if !enabled {
             // already now, so that the monitor starts nothing again even when the disk is full
@@ -893,8 +910,9 @@ impl Control {
         if enabled {
             self.now.borrow_mut().settings.enabled = false;
             self.forget_applied();
+            let off = self.stopped(&shown(&error));
             if !self.closing.get()
-                && let Err(unsaved) = self.persist(op, self.revised(|_| {})).await
+                && let Err(unsaved) = self.persist(op, off).await
             {
                 let text = format!(" {}", shown(&unsaved));
                 self.now.borrow_mut().error.push_str(&text);
@@ -1068,7 +1086,7 @@ impl Control {
         // the fan must not go on with the curve the user just left
         self.set_error(shown(&error));
         self.forget_applied();
-        let off = self.revised(|settings| settings.enabled = false);
+        let off = self.stopped(&shown(&error));
         self.now.borrow_mut().settings = off.clone();
         let saved = self.persist(op, off).await;
         let ended = self.shutdown(op).await;

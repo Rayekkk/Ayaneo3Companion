@@ -68,6 +68,7 @@ Each with the test that fails on its behaviour, or the case that shows it.
 | On battery the panel named the chosen boosts as what runs. | `running` and the page have the 35/40 W written then; `get_caps` tells them as `battery_max`. | `the_batterys_ceilings_lower_the_write_and_what_runs_but_not_the_choice` |
 | TDP control could not be turned off while PowerStation ran or RyzenAdj was missing. | It can. | `it_is_turned_off_also_while_nothing_sets_the_limits`, `tests/tdp.test.cjs` |
 | Before the first download RyzenAdj was "unavailable". | The text says that it is downloading, that a failed download is tried again, or that the file was changed. | `without_a_network_the_start_is_over_and_the_monitor_tries_again` |
+| Why an error turned the fan off was forgotten with a restart. | It is saved as `stopped` until the fan is turned on again; 1.5.0 ignores the key. | `why_the_fan_was_turned_off_is_still_known_after_a_restart` |
 
 ## Differences that are intended
 

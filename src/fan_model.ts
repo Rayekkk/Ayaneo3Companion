@@ -43,7 +43,12 @@ export function fanStatus(state: StatusInput, startingFor = 0): { headline: stri
   if (enabled && state.error) return { headline: "Paused, resuming automatically", detail: "No action needed." };
   if (enabled && !telemetry?.active) return { headline: "Starting your curve…", starting: true, detail: startingFor >= STARTING_STUCK_MS
     ? "Still starting. Turn Fan Control off and on to retry." : "No action needed." };
-  if (!enabled && state.error) return { headline: "Turned off after an error", detail: `${state.error} Turn on to try again.` };
+  // The switch is locked while something holds the fan, so the text names what does help.
+  if (!enabled && state.error) {
+    const reason = ownership.reason && !state.error.includes(ownership.reason) ? ` ${ownership.reason}` : "";
+    return { headline: "Turned off after an error", detail: `${state.error}${!ownership.blocked ? " Turn on to try again."
+      : ownership.state === "foreign_owner" ? `${reason} Close or uninstall it, then turn Fan Control on.` : reason}` };
+  }
   // A program that was found is "another app", and so is a manual speed (below); a failed read is not.
   if (!enabled && ownership.blocked) return { headline: ownership.state === "foreign_owner"
     ? "Another app controls the fan" : "Fan reading unavailable", detail: ownership.reason || "" };
@@ -52,7 +57,7 @@ export function fanStatus(state: StatusInput, startingFor = 0): { headline: stri
   if (state.readings?.valid && state.readings.automatic === false) return { headline: "Another app controls the fan", detail: "" };
   if (telemetry && !telemetry.automatic) return { headline: "Returning fan to automatic…", detail: "No action needed." };
   return { headline: "Automatic", detail: settings.assign_tdp_presets
-    ? "Global curve with optional Companion TDP assignments." : "Uses your saved global curve." };
+    ? "Turn on to use your saved curve, or the one of the TDP preset in use." : "Turn on to use your saved curve." };
 }
 
 /** Set one axis of one point. A speed between 0 and the minimum running speed snaps to the nearer of the two. */

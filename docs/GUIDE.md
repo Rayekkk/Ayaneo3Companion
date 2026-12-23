@@ -106,11 +106,13 @@ editor** gives you more room.
 Below 10% the fan stops; the 100°C point cannot go below 40%, and at 100°C the fan runs at
 full speed whatever the curve says. A fan that started again after a stop keeps running for at
 least a minute and until it is 5°C cooler, so it does not switch on and off. Temperatures stay in order and speeds can only stay equal
-or rise. **Settings → Assign curves to TDP presets** gives each TDP preset its own curve.
+or rise. **Settings → Assign curves to TDP presets** gives each TDP preset its own curve;
+this works only while **Enable TDP control** is on. With an assignment running, the page opens on that curve.
 
 The curve runs in its own process, watched by an independent backup. Either one returns the
 fan to automatic when the other stops, when the plugin unloads, before sleep or after a fault,
-and the page says why. Known fan programs (jupiter-fan-control, HHD, fancontrol) block Fan
+and the page says why. After an error the reason stays there, also after a restart, until you turn
+Fan Control on again. Known fan programs (jupiter-fan-control, HHD, fancontrol) block Fan
 Control instead of competing with it.
 
 </details>
@@ -223,7 +225,7 @@ the official store stay installed, but get no update offers while it is selected
 | Fan Control is blocked | Stop the other fan program (jupiter-fan-control, HHD, fancontrol). |
 | Fan Control is not available | Your kernel has no `ayaneo-ec` fan interface yet; Fan Control needs SteamOS 3.9.8 or newer. |
 | Magic Modules stays on "detecting…" on Bazzite | Known on Bazzite 44; follow [issue #3](https://github.com/Rayekkk/Ayaneo3Companion/issues/3). |
-| My curve is saved but the fan is on Automatic | Saving does not turn Fan Control on. Turn on **Enable fan control**. |
+| My curve is saved but the fan is on Automatic | The console controls the fan until you turn on **Enable fan control**; saving a curve does not do that. |
 | The battery does not charge | Turn off **Bypass charging**. Disabling the plugin keeps bypass on; uninstalling turns it off. |
 | Colors did not change | Restart Gaming Mode when the OLED display page asks. |
 | Calibration made no difference | Restart the console; the driver reads the new values at boot. |

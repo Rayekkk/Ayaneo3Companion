@@ -25,6 +25,11 @@ All notable changes to AYANEO 3 Companion, newest first.
 **Fan Control**
 - A fan that started again after a stop keeps running for at least a minute and stops only 5 °C below where it
   started, instead of switching on and off.
+- The reason an error turned the fan off stays on the page after a restart, until you turn Fan Control on again. When
+  another app holds the fan, the page says to close or uninstall it.
+- With curves assigned to TDP presets, the page opens on the curve that is running. **Assign curves to TDP presets**
+  waits until every changed curve is saved or discarded.
+- Clearer texts: what **Automatic** means, and that assignments need TDP control.
 
 **TDP**
 - On a new installation TDP control is off until you turn it on. Existing installations keep their setting.
@@ -70,8 +75,7 @@ All notable changes to AYANEO 3 Companion, newest first.
   mentions a fan controller, such as a log viewer; `python -m hhd` is now recognised too.
 - A fan reading that fails says **Fan reading unavailable** with the reason. **Another app controls the fan** is shown
   when a fan program runs, or when the fan has a manual speed while Fan Control is off.
-- An unsaved curve can always be saved unless that same curve was changed elsewhere. Turning **Assign curves to TDP
-  presets** off discards the unsaved drafts of the preset curves and keeps the global one.
+- An unsaved curve can always be saved unless that same curve was changed elsewhere.
 
 **Audio**
 - Loading the speaker tuning in the background never cuts the sound of a game.
