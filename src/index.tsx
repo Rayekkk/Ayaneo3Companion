@@ -3,6 +3,9 @@
 // Copyright (c) 2026 Rayek
 // https://github.com/Rayekkk/Ayaneo3Companion
 
+// rollup's TypeScript plugin drops tsconfig's files outside src/, so the build finds these globals only from here.
+/// <reference path="../node_modules/@rayek/deckykit/frontend/steam.d.ts" />
+
 import { callable, definePlugin, useQuickAccessVisible } from "@decky/api";
 import { DropdownItem, Field, PanelSection, PanelSectionRow, Spinner, staticClasses, ToggleField } from "@decky/ui";
 import { FC, useCallback, useEffect, useRef, useState } from "react";
