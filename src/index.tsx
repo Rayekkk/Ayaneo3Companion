@@ -410,7 +410,7 @@ const Content: FC = () => {
       {link("rgb", state.controller.rgb_mode === "off" ? "Off" : `${titleCase(state.controller.rgb_mode)} · #${state.controller.color.toUpperCase()}`)}
       {link("buttons", `${state.button_fix_installed ? "LC1/RC1 enabled" : "Native mapping"} · TM Guard ${state.tm_guard_enabled ? "on" : "off"}`)}
       {link("modules", moduleSummary)}
-      {link("battery", state.charge_bypass ? "Bypass charging active" : "Automatic charging")}
+      {link("battery", !state.charge_bypass_supported ? "Charge control unavailable" : state.charge_bypass ? "Bypass charging active" : "Automatic charging")}
       {link("audio", audioSummary)}
       {link("screen", state.screen_restart_needed ? "Restart Gaming Mode to finish"
         : state.screen_native ? `SteamOS display profile${state.edid_game_nits ? ` · ${state.edid_game_nits} nits` : ""}`

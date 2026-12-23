@@ -86,6 +86,25 @@ test('battery reads: single flight, discarded when obsolete, errors shown and cl
   obsoleteBattery.unmount();
 });
 
+test('the battery page says why the battery does not charge, and nothing about a charge state it cannot read', async () => {
+  const batteryPage = async (extra, status) => {
+    const h = harness(); h.render(); h.respond('get_state', ok({ ...state, charge_bypass_supported: true, ...extra })); await settle();
+    const overview = find(h.render(), 'title', 'Battery').props.description;
+    open(h, 'Battery'); h.respond('get_battery_status', ok({ available: true, percent: 12, status, power_w: null, seconds_to_full: null })); await settle();
+    const rows = all(page(h, 'BatteryPage')).filter(n => n.props?.description).map(n => [n.props.label, n.props.description]);
+    h.unmount();
+    return { overview, battery: rows[0][1], control: rows.slice(2).map(([label]) => label) };
+  };
+  const idle = 'Time to full is shown while the battery is charging.';
+  assert.deepEqual(await batteryPage({ charge_bypass: true }, 'Not charging'),
+    { overview: 'Bypass charging active', battery: 'Not charging because Bypass charging is on.', control: ['Bypass active'] });
+  assert.equal((await batteryPage({ charge_bypass: true }, 'Discharging')).battery, 'The battery will not charge while Bypass charging is on.');
+  assert.equal((await batteryPage({ charge_bypass: true }, 'Full')).battery, 'The battery is fully charged.');
+  assert.deepEqual(await batteryPage({}, 'Not charging'), { overview: 'Automatic charging', battery: idle, control: ['Automatic charging'] });
+  assert.deepEqual(await batteryPage({ charge_bypass_supported: false, charge_bypass: true }, 'Not charging'),
+    { overview: 'Charge control unavailable', battery: idle, control: [] });
+});
+
 test('a failed status poll marks cached values; an obsolete failure is ignored', async () => {
   const failedStatus = await ready();
   failedStatus.tick(1500);

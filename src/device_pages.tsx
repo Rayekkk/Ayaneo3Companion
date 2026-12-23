@@ -51,12 +51,16 @@ export const BatteryPage: FC<{
             ? `Estimated time to full: ${formatDuration(battery.seconds_to_full)}${battery.power_w == null ? "" : ` · ${battery.power_w.toFixed(1)} W net charge`}`
             : battery.status.toLowerCase() === "charging" ? "Calculating the charging estimate…"
             : battery.status.toLowerCase() === "full" ? "The battery is fully charged."
+            : state.charge_bypass_supported && state.charge_bypass ? battery.status.toLowerCase() === "discharging"
+              ? "The battery will not charge while Bypass charging is on." : "Not charging because Bypass charging is on."
             : "Time to full is shown while the battery is charging.")}
     {battery && error && infoRow("Battery refresh failed", `${error} Showing the last confirmed battery values. Retrying automatically.`)}
   </PanelSection>
   <PanelSection title="Charge control">
     <PanelSectionRow><ToggleField label="Bypass charging" description={state.charge_bypass_supported ? "Power the console from the charger without charging the battery." : "AYANEO charge control is not exposed by the current system."} checked={state.charge_bypass} disabled={busy || !state.charge_bypass_supported} onChange={onBypass} /></PanelSectionRow>
-    {infoRow(state.charge_bypass ? "Bypass active" : "Automatic charging", "State verified through the AYANEO kernel or embedded-controller interface.")}
+    {state.charge_bypass_supported && (state.charge_bypass
+      ? infoRow("Bypass active", "The charger powers the console and the battery does not charge.")
+      : infoRow("Automatic charging", "The battery charges normally."))}
   </PanelSection>
 </>;
 
