@@ -269,6 +269,27 @@ fn limits_that_ryzenadj_refuses_are_not_named_as_held() {
     });
 }
 
+/// A RyzenAdj that cannot start sets nothing either; beside PowerStation nobody asked it.
+#[test]
+fn only_ryzenadjs_own_failures_say_that_the_limits_are_not_held() {
+    run(async {
+        for (starts, services, expected) in [
+            (false, (1, 0, "inactive"), false),
+            (true, (0, 0, "active"), true),
+        ] {
+            let bench = Bench::new().saved(performance()).ready().await;
+            bench.state().services = Some(services);
+            bench.state().code = starts.then_some(0);
+            bench.charger(false);
+            for _ in 0..30 {
+                bench.pass_after(5).await;
+            }
+            assert_eq!(bench.limits(), [""; 0]);
+            assert_eq!(held(&bench).await, expected, "starts: {starts}");
+        }
+    });
+}
+
 /// A write that works makes the new limits the ones that are named, also when the SMU then holds others.
 #[test]
 fn a_games_limits_that_are_not_kept_are_named_and_told_as_not_held() {

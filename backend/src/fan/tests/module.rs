@@ -1416,6 +1416,36 @@ fn a_closing_plugin_leaves_its_session_alone() {
     });
 }
 
+/// What is left then is for the uninstall or the next start.
+#[test]
+fn a_closing_plugin_tries_no_more_releases() {
+    run(async {
+        // between two tries
+        let test = Test::running().await;
+        test.kill();
+        test.fake.world().starts = [Err(fault("busy"))].into();
+        while test.env.diag.find("control_fault").is_none() {
+            test.wait(0.1).await;
+        }
+        test.fake.world().seen = seen("external_override", false, "");
+        test.did();
+        test.fan.closing();
+        test.wait(120.0).await;
+        assert!(test.did().iter().all(|did| did == "withdraw"));
+        let _ = test.close().await;
+
+        // in a call that still runs
+        let test = Test::new();
+        test.start().await;
+        test.fake.world().seen = seen("external_override", false, "");
+        test.fake.world().last = json!({"session": "session-killed", "automatic": false});
+        test.did();
+        test.fan.closing();
+        test.disable().await.unwrap();
+        assert_eq!(test.did(), ["look"], "only for the answer");
+    });
+}
+
 #[test]
 fn a_start_into_a_stop_looks_at_nothing() {
     run(async {

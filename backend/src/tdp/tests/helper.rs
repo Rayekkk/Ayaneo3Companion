@@ -64,8 +64,19 @@ fn without_a_network_the_start_is_over_and_the_monitor_tries_again() {
         assert_eq!(caps["tdp_error"], error);
         assert!(bench.retry_offered().await);
         assert_eq!(bench.cpu(), "0 77", "CPU choices do not need it");
+        bench.state().archive = Archive::Bytes(archive_of("pkg/ryzenadj", b"other"));
         bench.after(90.0).await;
         assert_eq!(bench.state().downloads, 3);
+        let caps = bench.call("get_caps", json!([])).await;
+        let error = caps["tdp_error"].as_str().unwrap();
+        assert!(error.contains("checksum mismatch"), "{error}");
+        assert!(
+            error.ends_with(&format!(
+                "{}. Companion tries again by itself.",
+                dk::fs::sha256(HELPER)
+            )),
+            "{error}"
+        );
         bench.state().archive = Archive::Bytes(archive_of("pkg/ryzenadj", HELPER));
         bench.wrote();
         bench.after(300.0).await;

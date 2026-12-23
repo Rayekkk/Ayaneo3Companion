@@ -4,6 +4,7 @@
 //! CPU Boost and EPP: every policy or none, what is saved, and what an uninstall gives back.
 
 use super::super::cpu::{Boost, Epp};
+use super::super::limits::{BOOST, EPP};
 use super::*;
 
 /// With these global CPU choices.
@@ -444,6 +445,47 @@ fn a_value_that_could_not_be_read_at_first_is_read_later_and_given_back() {
         bench.uninstall().await.unwrap();
         assert_eq!(bench.cpu(), "0 77");
     });
+}
+
+/// It was never read, so it was never written either; the other one is still given back.
+#[test]
+fn an_uninstall_leaves_a_value_alone_that_it_cannot_read() {
+    run(async {
+        for (broken, given_back) in [
+            ("cpufreq/boost", "1 77"),
+            ("energy_performance_preference", "0 26"),
+        ] {
+            let own = match broken {
+                "cpufreq/boost" => json!({"epp": "77"}),
+                _ => json!({"cpu_boost_enabled": false}),
+            };
+            let bench = Bench::new().saved(json!({"settings": global(), "baseline": own}));
+            bench.hardware("1", "26");
+            bench.state().broken = Some(broken);
+            bench.uninstall().await.unwrap();
+            assert_eq!(bench.cpu(), given_back, "{broken}");
+            assert_eq!(bench.file()["baseline"], own, "{broken}");
+        }
+    });
+}
+
+#[test]
+fn a_write_without_the_control_names_the_one_that_is_missing() {
+    let settings = json!({"settings": global(), "baseline": {"pending": true}});
+    let bench = Bench::new().saved(settings);
+    std::fs::remove_file(bench.root.0.join(BOOST_FILE)).unwrap();
+    for policy in 0..2 {
+        let path = format!("{POLICY}{policy}/energy_performance_preference");
+        std::fs::remove_file(bench.root.0.join(path)).unwrap();
+    }
+    for (field, value, text) in [
+        (BOOST, json!(true), "CPU Boost is unsupported"),
+        (EPP, json!("77"), "EPP is unsupported"),
+    ] {
+        let written = bench.tdp.control.saved.write_cpu(&bench.op, field, &value);
+        assert_eq!(written.unwrap().unwrap_err().error, text);
+    }
+    assert_eq!(bench.file()["baseline"], json!({"pending": true}));
 }
 
 /// The next read of the baseline would take the plugin's own value for the system's.
