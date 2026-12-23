@@ -192,7 +192,7 @@ against a pinned SHA-256 digest.
 
 **Install display definition** installs a gamescope definition for the AYANEO 3 OLED: Gamma 2.2
 colors, HDR and 60/90/120/144 Hz. It is stored in your home folder, so SteamOS updates keep it.
-The HDR fix makes games read AYANEO's advertised 800-nit maximum.
+The HDR fix makes games read AYANEO's advertised 800-nit maximum; the page shows the value they get now.
 
 <a href="screenshots/oled-display.png"><img src="screenshots/oled-display.png" alt="Display definition and HDR metadata" width="360"></a>
 

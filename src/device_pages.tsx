@@ -129,6 +129,9 @@ export const DisplayPage: FC<{
     ? infoRow("SteamOS display profile in use", "SteamOS now ships its own AYANEO 3 definition, so Companion's is not installed. The HDR peak fix stays on while this switch is on.")
     : null}
   <PanelSectionRow><ToggleField label="Install display definition" description={state.screen_conflict ? "An existing display definition must be replaced before OLED Fix can be enabled." : "Install the AYANEO 3 OLED HDR, color and 60/90/120/144 Hz gamescope definition with Gamma 2.2 output. It is kept across SteamOS updates."} checked={state.screen_native ? Boolean(state.screen_fix_enabled) : state.screen_installed} disabled={busy} onChange={onChange} /></PanelSectionRow>
-  {infoRow(state.edid_patched ? "EDID metadata normalized" : "EDID update waiting", state.edid_game_nits ? `Games see AYANEO's advertised ${state.edid_game_nits}-nit maximum.` : "Waiting for gamescope to publish the display EDID.")}
+  {state.edid_patched ? infoRow("EDID metadata normalized", `Games see AYANEO's advertised ${state.edid_game_nits}-nit maximum.`)
+    : !state.screen_fix_enabled ? infoRow("HDR brightness fix off", `${state.edid_game_nits ? `Games see a ${state.edid_game_nits}-nit maximum. ` : ""}Turn the switch on to give games AYANEO's 800 nits on the built-in screen.`)
+    : state.edid_game_nits ? infoRow("Not corrected on this screen", `Games see a ${state.edid_game_nits}-nit maximum.`)
+    : infoRow("EDID update waiting", "Waiting for gamescope to publish the display EDID.")}
   {state.screen_restart_needed && <StackedAction title="Restart Gaming Mode" description="gamescope loads display definitions only when it starts. Running games close and Steam restarts." disabled={busy} onClick={onRestart}>Restart</StackedAction>}
 </PanelSection>;

@@ -40,6 +40,10 @@ All notable changes to AYANEO 3 Companion, newest first.
   as running. Off, it says that the last limits stay until the console restarts and a game's settings are paused.
 - The first download of `ryzenadj` is shown as a download instead of an error, and a failed one is tried again by itself.
 
+**OLED display**
+- The page asks for a restart of Gaming Mode only when one is needed, and shows the brightness games really see, also
+  with the fix off or on another screen.
+
 ### 🐛 Fixed
 
 **Settings**

@@ -13,14 +13,15 @@ const state = {
   screen_native: false, screen_fix_enabled: true, edid_patched: true, edid_game_nits: 800,
 };
 
-const openPage = async () => {
+const openPage = async (extra = {}, answer) => {
   const dialogs = [];
   const h = harness({
     keep: ['SectionLink'],
     ui: { ConfirmModal: 'ConfirmModal', showModal: dialog => { dialogs.push(dialog); } },
     responses: {
-      get_state: () => ({ ok: true, state: structuredClone(state) }),
+      get_state: () => ({ ok: true, state: { ...structuredClone(state), ...extra } }),
       get_settings: { ok: true, state: { enabled: false } },
+      set_screen_fix: () => ({ ok: true, state: { ...state, ...extra, ...answer } }),
       restart_game_mode: { ok: true, state: { ...state, screen_restart_needed: false } },
     },
     modules: {
@@ -58,5 +59,35 @@ test('the restart is offered only while gamescope shows another definition', asy
     assert.equal((await openPage()).button(), undefined);
   } finally {
     state.screen_restart_needed = true;
+  }
+});
+
+test('the brightness games see is told as it is: corrected, off, another screen or not known yet', async () => {
+  for (const [extra, label, text] of [
+    [{}, 'EDID metadata normalized', "Games see AYANEO's advertised 800-nit maximum."],
+    [{ screen_fix_enabled: false, edid_patched: false, edid_game_nits: 993 }, 'HDR brightness fix off',
+      "Games see a 993-nit maximum. Turn the switch on to give games AYANEO's 800 nits on the built-in screen."],
+    [{ screen_fix_enabled: false, edid_patched: false, edid_game_nits: 0 }, 'HDR brightness fix off',
+      "Turn the switch on to give games AYANEO's 800 nits on the built-in screen."],
+    [{ edid_patched: false, edid_game_nits: 1000 }, 'Not corrected on this screen', 'Games see a 1000-nit maximum.'],
+    [{ edid_patched: false, edid_game_nits: 0 }, 'EDID update waiting', 'Waiting for gamescope to publish the display EDID.'],
+  ]) {
+    const { h } = await openPage(extra);
+    assert.equal(all(h.render()).find(n => n.props?.label === label)?.props.description, text, label);
+  }
+});
+
+test('a change of the display asks for a restart only when one is needed', async () => {
+  for (const [enabled, answer, text] of [
+    [true, { screen_restart_needed: true }, 'Display definition installed. Restart Gaming Mode.'],
+    [true, { screen_restart_needed: false }, 'Display definition installed.'],
+    [false, { screen_restart_needed: true }, 'Display definition removed. Restart Gaming Mode.'],
+    [true, { screen_restart_needed: false, screen_native: true }, 'HDR brightness fix turned on.'],
+    [false, { screen_restart_needed: false, screen_native: true }, 'HDR brightness fix turned off.'],
+  ]) {
+    const { h } = await openPage({}, answer);
+    all(h.render()).find(n => n.props?.label === 'Install display definition').props.onChange(enabled); await settle();
+    const shown = all(h.render()).flatMap(n => Object.values(n.props ?? {})).filter(v => typeof v === 'string');
+    assert.ok(shown.some(v => v === text), `${text}: ${shown.filter(v => /definition|fix turned/.test(v))}`);
   }
 });

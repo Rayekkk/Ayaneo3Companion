@@ -271,7 +271,7 @@ const Content: FC = () => {
   };
 
   /** `announce`: the action ran from a dialog that hid the panel, so its success is a toast too (UI.md §5). */
-  const run = async (action: ActionKey, work: () => Promise<Result<State>>, title: string, success?: string, announce?: string) => {
+  const run = async (action: ActionKey, work: () => Promise<Result<State>>, title: string, success?: string | ((next: State) => string), announce?: string) => {
     if (pendingActionRef.current || state?.settings_error || state?.initializing) return;
     const canAccept = () => mounted.current;
     ++revision.current;
@@ -279,8 +279,9 @@ const Content: FC = () => {
     setPendingAction(action); setStatus(null);
     try {
       const next = await unwrap(work());
-      if (canAccept()) { acceptState(next, ACTION_FIELDS[action]); if (success) setStatus(success); }
-      if (announce && success) notify(announce, success);
+      const done = typeof success === "function" ? success(next) : success;
+      if (canAccept()) { acceptState(next, ACTION_FIELDS[action]); if (done) setStatus(done); }
+      if (announce && done) notify(announce, done);
     } catch (error) {
       notifyFailure(title, error);
       if (canAccept()) setStatus(`Error: ${error instanceof Error ? error.message : String(error)}`);
@@ -308,7 +309,8 @@ const Content: FC = () => {
       "screen",
       () => setScreenFix(enabled, replaceExisting),
       "Display fix failed",
-      enabled ? "Display definition installed. Restart Gaming Mode." : "Display definition removed. Restart Gaming Mode.",
+      next => next.screen_native ? `HDR brightness fix turned ${enabled ? "on" : "off"}.`
+        : `Display definition ${enabled ? "installed" : "removed"}.${next.screen_restart_needed ? " Restart Gaming Mode." : ""}`,
       replaceExisting ? SECTION_TITLES.screen : undefined,
     );
     if (enabled && state.screen_conflict) {
