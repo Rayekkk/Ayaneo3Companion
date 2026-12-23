@@ -370,7 +370,7 @@ export const customLimitsSection = (s: TdpState) => {
 };
 
 export const moreSection = (s: TdpState) => {
-  const { beginOperation, operationCurrent, finishOperation, done, showError, failureFor, clearDraft, draftBaseRef, setBatteryPreset, setAcPreset, setFailure,
+  const { beginOperation, operationCurrent, finishOperation, done, showError, failureFor, clearDraft, draftBaseRef, dirtyRef, setBatteryPreset, setAcPreset, setFailure,
     readCaps, adoptCaps, capsNow, advancedTdpControl, setAdvancedTdpControl,
     caps, minW, presets, setTuning, setAcTuning, perGame,
     setPerGame, setProfileExists, profileExists, setAcSeparate, setEditingAc, game, enabled,
@@ -435,10 +435,11 @@ export const moreSection = (s: TdpState) => {
       } else if (!perGame || !game) {
         setTuning(global.tuning);
       }
-      // Custom over a preset was not applied yet: the preset is what still runs.
-      const base = draftBaseRef.current;
-      if (base?.preset) (base.ac ? setAcPreset : setBatteryPreset)(base.preset);
+      // A dropped draft gives way to what runs; Custom that was only picked stays open with its new sliders.
+      const base = draftBaseRef.current, dropped = dirtyRef.current;
       clearDraft();
+      if (base?.preset && dropped) (base.ac ? setAcPreset : setBatteryPreset)(base.preset);
+      else if (base?.preset) draftBaseRef.current = base;
     } catch (error) {
       if (operationCurrent(op)) showError("advanced", error);
     }

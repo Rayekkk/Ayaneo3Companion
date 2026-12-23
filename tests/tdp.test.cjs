@@ -628,11 +628,14 @@ test('Custom that was not applied gives way to the running preset, also without 
     assert.equal(presetButton(g.render(), 'silent').props.children, '> Silent', `edited: ${edited}`); g.unmount();
   }
   const saved = { enabled: true, spl: 15000, sppt: 25000, fppt: 30000, active_preset: 'balanced', advanced_tdp_control: true };
-  const h = mount({ responses: { get_settings: () => ok(saved), set_advanced_tdp_control: { ok: true } } }); await ready(h);
-  pickPreset(h, 'custom'); await settle();
-  field(h.render(), 'Sustained power · 15 W').props.onChange(18);
-  field(h.render(), 'Separate boost limits').props.onChange(false); await settle();
-  assert.equal(presetButton(h.render(), 'balanced').props.children, '> Balanced'); h.unmount();
+  for (const edited of [true, false]) {
+    const h = mount({ responses: { get_settings: () => ok(saved), set_advanced_tdp_control: { ok: true } } }); await ready(h);
+    pickPreset(h, 'custom'); await settle();
+    if (edited) field(h.render(), 'Sustained power · 15 W').props.onChange(18);
+    field(h.render(), 'Separate boost limits').props.onChange(false); await settle();
+    const [key, shown] = edited ? ['balanced', '> Balanced'] : ['custom', '> Custom'];
+    assert.equal(presetButton(h.render(), key).props.children, shown); h.unmount();
+  }
 });
 test('turning Separate boost limits off shows the saved limits, not the unsaved Custom draft', async () => {
   let saved = { enabled: true, spl: 18000, sppt: 24000, fppt: 31000, active_preset: 'custom', advanced_tdp_control: true };
