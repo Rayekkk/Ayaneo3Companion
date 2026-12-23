@@ -118,8 +118,9 @@ def main() -> None:
         {"call": "set_game_profile_active", "args": ["a b", True]}, {"call": "delete_game_profile", "args": ["250900"]},
         {"call": "set_advanced_tdp_control", "args": [True]}, {"call": "set_plugin_enabled", "args": [False]},
         {"call": "set_plugin_enabled", "args": [1]}, {"call": "reapply"}] + tdp_reads,
-        # PowerStation, the other writer of these controls, does not run
-        {"busctl": {"code": 1}, "systemctl": {"stdout": "inactive\n"}})
+        # PowerStation, the other writer of these controls, does not run; without saved settings 2.0.0 has TDP control off
+        {"busctl": {"code": 1}, "systemctl": {"stdout": "inactive\n"}},
+        of=home("home-tdp-on", tdp_settings={"settings": {"enabled": True}}))
     look = {"vibration": "low", "ff_gain": 40, "rgb_mode": "pulse", "color": "ff8800", "brightness": 50}
     curve2 = [[0, 0], [35, 0], [45, 31], [55, 38], [65, 50], [75, 69], [85, 88], [100, 100]]
     profile = {"spl": 10000, "sppt": 15000, "fppt": 20000, "preset": "silent", "epp": "power", "ac_separate": True,

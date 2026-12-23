@@ -95,12 +95,17 @@ Each with the test that fails on its behaviour, or the case that shows it.
   panel reads neither `stdout` nor `returncode`.
 - An unexpected error is "Unexpected error. Details are in the Decky log." without the name of its type (a call with
   arguments of a wrong kind or number in `bad-calls`, `no-devices`, `reads-and-hints` and the two `resets-*`).
-- What is no number is "Expected a number" (`set_vibration_gain("loud")` in `bad-calls`), not Python's text; the texts
-  of damaged JSON (`settings_error`, the fan's `error` and `set_tm_guard` in `damaged-settings`) are those of the Rust
-  parser.
+- What is no number is "Expected a number" (`set_vibration_gain("loud")` in `bad-calls`, also in `no-devices`), not
+  Python's text; the texts of damaged JSON (`settings_error`, the fan's `error` and `set_tm_guard` in
+  `damaged-settings`) are those of the Rust parser.
+- A module that is being looked for is "Detecting…", with one character for the dots.
+- `get_cpu_power_controls` with a scope that is not valid answers the same refusal, but its `profile` names the game
+  that was asked for and is not `active` (`reads-and-hints`); 1.5.0 answered with the running Global one.
+- `no-devices`: the stand-in has neither the kernel's setting for the firmware folder nor the audio firmware.
+  `reapply_audio_fix` looks at the setting first and says that; 1.5.0 named the firmware, and a failed rollback.
 - Another console refuses fan changes with the same text as all others (case `unsupported-console`).
-- `fan_settings.json` and its `.last-good` copy have the keys in another order (`fan-curve-saves`); the values are the
-  same.
+- `fan_settings.json` and its `.last-good` copy have the keys in another order (`fan-curve-saves`, `written-by-hand`);
+  the values are the same.
 - Runtime files. 1.5.0 had neither `/run/drl-plugin/` nor the udev rule folder of TM Guard.
   - `/run/drl-plugin/` (0700) with `Ayaneo3Companion.lock` (0600): the shared lock of the Rust runtime, one backend of
     the plugin at a time.
@@ -126,11 +131,16 @@ Each with the test that fails on its behaviour, or the case that shows it.
   identical bytes and modes of both sides compare as one file.
 - `charge-bypass-kernel`: the state returned by `set_charge_bypass` is fresh: `module_eject_supported` and
   `module_reset_supported` are false, as the fixture has no controller HID interface. 1.5.0 built that answer from its
-  cached snapshot, which still said true; the following `get_state` already agreed.
+  cached snapshot, which still said true; the following `get_state` already agreed. `set_tm_guard` in `no-devices` is
+  the same, there also with both modules "Unavailable" instead of "Detecting...".
+- `resets-of-damaged-settings`: after the two resets the settings are new files (0600, each with its `.last-good`), TDP
+  control is off as after an installation, and `is_ready` is `ready: true`. 1.5.0 has no resets, so all stays damaged.
+  `resets-keep-good-settings`: with settings in order both are refused and nothing changes.
 - `no-ec-no-fan`: without an EC the backend runs `modprobe ec_sys write_support=1` three times instead of twice; each
   module that needs the EC makes its own idempotent attempt. The effect is the same.
-- `tdp-without-the-helper`: without the verified helper a TDP write is refused before asking PowerStation who owns the
-  limits, so the case runs three pairs fewer of `busctl`/`systemctl` questions than 1.5.0; the refusal is the same
+- `tdp-without-the-helper`, with TDP control on in the saved settings: without the verified helper a TDP write is
+  refused before asking PowerStation who owns the limits, so there are fewer pairs of `busctl`/`systemctl` questions
+  than in 1.5.0, also in `game-profiles` and `written-by-hand`; the refusal is the same
   `verified ryzenadj is unavailable`.
   There `set_game_profile_active` and `delete_game_profile` for the running game answer `ok: true` instead of that refusal:
   the profile is saved, then gone, with an empty `inactive_game_profiles`.
