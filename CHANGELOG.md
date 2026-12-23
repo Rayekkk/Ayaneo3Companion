@@ -44,6 +44,10 @@ All notable changes to AYANEO 3 Companion, newest first.
 - With **Bypass charging** on, the first row says that this is why the battery does not charge. A charge state the
   system does not report is no longer shown as verified.
 
+**Audio**
+- **Recalibrate audio** asks for a console at room temperature, which matters for the result, instead of a quiet room.
+  Its "Restart required" goes away after the restart.
+
 **OLED display**
 - The page asks for a restart of Gaming Mode only when one is needed, and shows the brightness games really see, also
   with the fix off or on another screen.

@@ -473,7 +473,7 @@ const Content: FC = () => {
       onEnabled={enabled => void run("audio", () => setAudioFix(enabled), "Audio fix failed", enabled ? "AYANEO speaker tuning enabled." : "Generic audio profile restored.")}
       onReapply={() => void run("audio", () => reapplyAudioFix(), "Audio fix failed", "AYANEO speaker tuning reapplied.")}
       onRecalibrate={() => confirmAction("Recalibrate speakers?",
-        "Place the console on a clear surface in a quiet room. A calibration signal will play and the result will be written to EFI.",
+        "Let the console cool to room temperature first. Sound stops for a few seconds while both speakers are measured. The result is written to EFI.",
         "Recalibrate",
         () => void run("audio", () => recalibrateAudio(), "Audio recalibration failed", "Calibration saved. Restart the console to apply it.", SECTION_TITLES.audio))}
     />}

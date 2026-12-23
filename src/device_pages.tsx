@@ -107,7 +107,7 @@ export const AudioPage: FC<{
   </PanelSection>
   {state.audio_calibration_available && <PanelSection title="Speaker calibration">
     {infoRow(state.audio_calibration_last || "Factory calibration active", "Measures both speakers, validates the result and saves it to EFI. The previous calibration is backed up first.")}
-    <StackedAction title="Recalibrate audio" description="Requires a quiet room and a clear surface." disabled={busy} onClick={onRecalibrate}>{pending ? <Spinner /> : "Start"}</StackedAction>
+    <StackedAction title="Recalibrate audio" description="Let the console cool to room temperature first. Sound stops for a few seconds while both speakers are measured." disabled={busy} onClick={onRecalibrate}>{pending ? <Spinner /> : "Start"}</StackedAction>
   </PanelSection>}
 </>;
 

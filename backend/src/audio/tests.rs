@@ -293,6 +293,19 @@ fn a_new_installation_loads_the_tuning_soon_after_a_short_start() {
 }
 
 #[test]
+fn a_saved_calibration_no_longer_asks_for_the_restart() {
+    run(async {
+        for saved in ["2026 · 23 °C · Restart required", "2026 · 23 °C"] {
+            let console = Console::new();
+            let value = [(LAST, Some(json!(saved)))];
+            console.env.saved.update(&value).unwrap();
+            console.start().await;
+            assert_eq!(console.audio.state()[LAST], "2026 · 23 °C");
+        }
+    });
+}
+
+#[test]
 fn the_monitor_waits_for_silence_and_never_stops_sound() {
     run(async {
         let console = Console::new();
@@ -1135,7 +1148,8 @@ mod recalibration {
             assert_eq!(state[LAST], SUMMARY);
             assert_eq!(state["audio_fix_error"], "");
             assert_eq!(state["audio_calibration_available"], true);
-            assert_eq!(console.env.saved.get(LAST).unwrap(), Some(json!(SUMMARY)));
+            let saved = SUMMARY.strip_suffix(" · Restart required").unwrap();
+            assert_eq!(console.env.saved.get(LAST).unwrap(), Some(json!(saved)));
             assert_eq!(console.dsps(), [(true, 0); 2]);
             assert_eq!(console.root.read(POWER), "auto");
             let digest = &dk::fs::sha256(&before)[..12];

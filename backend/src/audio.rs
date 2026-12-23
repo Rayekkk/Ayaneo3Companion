@@ -29,6 +29,8 @@ use mixer::Playback;
 
 const ENABLED: &str = "audio_fix_enabled";
 const LAST: &str = "audio_calibration_last";
+/// Shown after a calibration until the next start; 1.x saved it too.
+const RESTART: &str = " · Restart required";
 /// Seconds before each try of the monitor; the last one repeats.
 const BACKOFF: [u64; 6] = [1, 2, 4, 8, 30, 60];
 const TUNED: &str = "AYANEO v0.65";
@@ -112,10 +114,9 @@ impl Audio {
         let result = match outcome.saved {
             Ok([left, right]) => {
                 let ambient = efi::AMBIENT;
-                let last =
-                    format!("{time} · L {left} · R {right} · {ambient} °C · Restart required");
+                let last = format!("{time} · L {left} · R {right} · {ambient} °C");
                 op.event("calibration_saved").log();
-                speakers.shown.borrow_mut().last = last.clone();
+                speakers.shown.borrow_mut().last = format!("{last}{RESTART}");
                 let save = move |op: &Op| op.env.saved.update(&[(LAST, Some(json!(last)))]);
                 // the speakers are calibrated, so this is no reason to measure them again
                 if let Err(error) = op.blocking(save).await {
@@ -312,7 +313,8 @@ impl Module for Audio {
                 shown.installed = installed;
                 shown.profile = if shown.enabled { "Pending" } else { "Checking" };
                 let last = last.as_ref().and_then(Value::as_str);
-                shown.last = last.unwrap_or_default().to_owned();
+                let last = last.unwrap_or_default();
+                shown.last = last.strip_suffix(RESTART).unwrap_or(last).to_owned();
             }
             self.watch(&op);
             Ok(())
