@@ -55,7 +55,7 @@ pub async fn calibrate(op: &Op, time: &str, sha256: &'static str) -> Outcome {
         let (variable, original) = prepare(op, time, sha256).await?;
         let card = known_card(op).await?;
         let work = async {
-            let amplifiers = Amplifiers::new(op, card, Playback::MayStop);
+            let amplifiers = Amplifiers::new(op, card, Playback::Suspends);
             let (power, awake) = op.blocking(|op| Ok(keep_awake(op))).await?;
             let saved = async {
                 awake?;
@@ -79,7 +79,7 @@ pub async fn calibrate(op: &Op, time: &str, sha256: &'static str) -> Outcome {
             restore_power(op, power).await;
             saved
         };
-        let (saved, sound) = quietly(op, card, Playback::MayStop, work).await;
+        let (saved, sound) = quietly(op, card, Playback::Suspends, work).await;
         warnings.extend(sound);
         saved
     };
@@ -163,11 +163,13 @@ async fn protect(amplifiers: &Amplifiers<'_>) -> Result<(), Error> {
     let mut tries = 3;
     loop {
         tries -= 1;
-        let error = match amplifiers.load(Profile::Protection).await {
-            Ok(()) if protected(amplifiers.op, amplifiers.card).await => return Ok(()),
-            Ok(()) => Error::refusal("the audio DSPs did not take their firmware"),
-            Err(error) => error,
-        };
+        let loaded = amplifiers.load(Profile::Protection).await;
+        // also after an error: the driver refuses a load while sound plays, and they may never have lost it
+        if protected(amplifiers.op, amplifiers.card).await {
+            return Ok(());
+        }
+        let none = || Error::refusal("the audio DSPs did not take their firmware");
+        let error = loaded.err().unwrap_or_else(none);
         if tries == 0 {
             return Err(error);
         }

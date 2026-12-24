@@ -19,7 +19,7 @@ const STATUS: &str = "proc/asound/card1/pcm0p/sub0/status";
 const OFF_L: &str = "name=L0 DSP1 Firmware Load off";
 const OFF_R: &str = "name=R0 DSP1 Firmware Load off";
 const START: &str = "--user start pipewire.socket";
-const BUSY: &str = "audio is currently playing; stop playback and try again";
+const BUSY: &str = "audio is playing; close the game or stop the playback, then try again";
 const CONTROLS: &str = "name='L0 DSP1 Firmware Load'\nname='R0 DSP1 Firmware Load'\n";
 const COEFFICIENTS: [&str; 3] = [".bin.zst", ".bin.xz", ".bin"];
 
@@ -37,6 +37,8 @@ struct Sim {
     dsps: [(bool, u8); 2],
     /// Suspending the outputs does not close the card.
     stubborn: bool,
+    /// The driver refuses to load or unload a DSP while the card plays, as the real one does.
+    strict: bool,
     /// What happens, and how often.
     rules: Vec<(&'static str, usize, Does)>,
     measured: [u32; 2],
@@ -88,6 +90,20 @@ impl Sim {
                 }
             }
             "amixer" if line.contains("cset") => {
+                let playing = || std::fs::read_to_string(&self.status).unwrap() != "closed\n";
+                if self.strict
+                    && line.contains("Firmware Load")
+                    && self.dsps[dsp].0 != (last == "on")
+                    && playing()
+                {
+                    return Ok(Output {
+                        returncode: 1,
+                        stdout: vec![],
+                        stderr:
+                            b"amixer: Control hw:1 element write error: Device or resource busy"
+                                .into(),
+                    });
+                }
                 match line.contains("Firmware Load") {
                     true => self.dsps[dsp].0 = last == "on",
                     false => {
@@ -181,6 +197,7 @@ impl Console {
             status: root.0.join(STATUS),
             dsps: [(true, 0); 2],
             stubborn: true,
+            strict: false,
             rules: vec![],
             measured: [11956, 11477],
             aplay: false,
@@ -407,48 +424,132 @@ fn a_tuning_turned_off_is_only_looked_at_also_when_the_card_comes_late() {
     });
 }
 
+/// PipeWire stopped under a game crashed the Steam client, and the gamepad went with it.
 #[test]
-fn the_user_may_interrupt_sound_and_it_comes_back() {
+fn a_change_of_the_tuning_is_refused_while_something_plays() {
+    run(async {
+        for (rpc, on) in [
+            ("set_audio_fix", Some(false)),
+            ("reapply_audio_fix", None),
+            ("set_audio_fix", Some(true)),
+        ] {
+            let console = Console::new();
+            let first = on != Some(true); // what the tuning is before
+            console
+                .call("set_audio_fix", &[json!(first)])
+                .await
+                .unwrap();
+            let look = || {
+                let state = json!(console.audio.state());
+                let shown =
+                    ["enabled", "installed"].map(|key| state[format!("audio_fix_{key}")].clone());
+                let more = (
+                    state["audio_profile"].clone(),
+                    state["audio_calibration_available"].clone(),
+                );
+                let saved = console.env.saved.get(ENABLED).unwrap();
+                (shown, more, saved, console.kernel(), console.dsps())
+            };
+            let before = look();
+            console.changes();
+            console.play(true);
+            let args = Vec::from_iter(on.map(|on| json!(on)));
+            let error = console.call(rpc, &args).await.unwrap_err();
+            assert_eq!(error.message(), BUSY);
+            assert_eq!(console.audio.state()["audio_fix_error"], BUSY);
+            assert_eq!(look(), before, "{rpc} {on:?}");
+            only_suspended(&console.changes());
+            // the same in silence
+            console.play(false);
+            console.call(rpc, &args).await.unwrap();
+            assert_eq!(
+                console.audio.state()["audio_fix_enabled"],
+                on.unwrap_or(true)
+            );
+            assert_eq!(console.audio.state()["audio_fix_error"], "");
+            let changes = console.changes();
+            assert!(
+                changes.iter().any(|line| line.contains(OFF_L)),
+                "{changes:#?}"
+            );
+            assert!(
+                !changes.iter().any(|line| line.contains("runuser")),
+                "{changes:#?}"
+            );
+        }
+    });
+}
+
+/// The outputs were suspended and resumed, and nothing else.
+fn only_suspended(changes: &[String]) {
+    let ends = ["suspend-sink speakers 1", "suspend-sink speakers 0"];
+    let as_expected = changes
+        .iter()
+        .zip(ends)
+        .all(|(line, end)| line.ends_with(end));
+    assert!(changes.len() == 2 && as_expected, "{changes:#?}");
+}
+
+/// An output that closes when it is suspended is enough.
+#[test]
+fn an_open_but_idle_output_is_suspended_for_a_change() {
     run(async {
         let console = Console::new();
-        console.play(true);
-        let on = console.call("set_audio_fix", &[json!(true)]).await;
-        assert_eq!(on.unwrap(), Value::Null);
-        let changes = console.changes();
-        let at = |text: &str| {
-            let at = changes.iter().position(|line| line.contains(text));
-            at.unwrap_or_else(|| panic!("{text}: {changes:#?}"))
-        };
-        let order = [
-            "suspend-sink speakers 1",
-            "stop --no-block pipewire-pulse.socket",
-            "kill --signal=SIGKILL",
-            "stop --no-block pipewire-pulse.service",
-            OFF_L,
-            OFF_R,
-            "name=R0 DSP1 Firmware Load on",
-            START,
-            "suspend-sink speakers 0",
-        ];
-        assert!(order.map(at).is_sorted(), "{changes:#?}");
-        assert_eq!(console.env.saved.get(ENABLED).unwrap(), Some(json!(true)));
-        // an output that closes when it is suspended is enough
         console.sim.lock().unwrap().stubborn = false;
-        console.play(true);
-        console
-            .call("set_audio_fix", &[json!(false)])
-            .await
-            .unwrap();
-        let changes = console.changes();
-        assert!(!changes.iter().any(|line| line.contains("systemctl")));
-        assert!(changes.last().unwrap().ends_with("suspend-sink speakers 0"));
+        for on in [true, false] {
+            console.play(true);
+            console.call("set_audio_fix", &[json!(on)]).await.unwrap();
+            let changes = console.changes();
+            assert!(!changes.iter().any(|line| line.contains("systemctl")));
+            assert!(changes.last().unwrap().ends_with("suspend-sink speakers 0"));
+            assert_eq!(console.env.saved.get(ENABLED).unwrap(), Some(json!(on)));
+        }
         assert_eq!(console.kernel(), "\n");
         assert!(!console.at().path(tuning::FOLDER).exists());
-        assert_eq!(console.env.saved.get(ENABLED).unwrap(), Some(json!(false)));
         assert_eq!(console.audio.state()["audio_profile"], GENERIC);
         for wrong in [json!(1), json!(null)] {
             let error = console.call("set_audio_fix", &[wrong]).await.unwrap_err();
             assert_eq!(error.message(), "Expected a boolean value");
+        }
+    });
+}
+
+/// Sound on speakers without protection can damage them, so there a change still stops it.
+#[test]
+fn a_change_stops_sound_on_speakers_that_may_be_unprotected() {
+    run(async {
+        for (on, readable) in [(true, true), (false, true), (true, false), (false, false)] {
+            let console = Console::new();
+            console.call("set_audio_fix", &[json!(true)]).await.unwrap();
+            console.sim.lock().unwrap().dsps = [(true, 1); 2];
+            console.changes();
+            if !readable {
+                console.rule("cget iface=CARD,name=L0 DSP1 Firmware Type", 1, Does::Fails);
+                console.rule("cget iface=CARD,name=R0 DSP1 Firmware Type", 1, Does::Fails);
+            }
+            console.rule(START, 1, Does::Fails);
+            console.play(true);
+            console.call("set_audio_fix", &[json!(on)]).await.unwrap();
+            assert_eq!(console.dsps(), [(true, 0); 2], "{on} {readable}");
+            let text = "could not start PipeWire; restart the console if there is no sound";
+            assert_eq!(console.audio.state()["audio_fix_error"], text);
+            let changes = console.changes();
+            let at = |text: &str| {
+                let at = changes.iter().position(|line| line.contains(text));
+                at.unwrap_or_else(|| panic!("{text}: {changes:#?}"))
+            };
+            let order = [
+                "suspend-sink speakers 1",
+                "stop --no-block pipewire-pulse.socket",
+                "kill --signal=SIGKILL",
+                "stop --no-block pipewire-pulse.service",
+                OFF_L,
+                OFF_R,
+                "name=R0 DSP1 Firmware Load on",
+                START,
+                "suspend-sink speakers 0",
+            ];
+            assert!(order.map(at).is_sorted(), "{changes:#?}");
         }
     });
 }
@@ -892,7 +993,7 @@ fn a_failed_load_on_is_retried_on_the_same_amplifier() {
     });
 }
 
-/// A sink that closes shortly after it is suspended must be noticed before PipeWire is killed.
+/// A sink that closes shortly after it is suspended must be noticed before the change is refused.
 #[test]
 fn a_close_after_suspending_the_sinks_gets_its_short_pause() {
     run(async {
@@ -904,7 +1005,7 @@ fn a_close_after_suspending_the_sinks_gets_its_short_pause() {
             sim.close_after_suspend = Some(Duration::from_millis(200));
         }
         let (op, _stop) = console.op(Kind::Work);
-        let warning = tuning::apply(&op, Playback::MayStop).await.unwrap();
+        let warning = tuning::apply(&op, Playback::Suspends).await.unwrap();
         assert!(warning.is_none());
         let changes = console.changes();
         assert!(
@@ -1142,6 +1243,7 @@ mod recalibration {
     fn both_speakers_are_measured_and_saved_with_a_backup() {
         run(async {
             let console = console().await;
+            console.sim.lock().unwrap().stubborn = false;
             console.play(true);
             let before = console.variable();
             assert_eq!(console.recalibrate().await.unwrap(), Value::Null);
@@ -1162,7 +1264,7 @@ mod recalibration {
             let aplay = "/usr/bin/aplay -q -D hw:1,0 -f S16_LE -c 2 -r 48000 /dev/zero";
             let i2c = "/usr/bin/i2ctransfer -f -y 7";
             let order = [
-                "SIGKILL".to_owned(),
+                "suspend-sink speakers 1".to_owned(),
                 "name=R0 DSP1 Firmware Type 1".to_owned(),
                 format!("{i2c} w8@0x40 0x02 0x80 0x02 0x68 0x00 0x00 0x00 0x00"),
                 format!("{i2c} w8@0x41 0x02 0x80 0x02 0x6c 0x00 0x00 0x00 0x17"),
@@ -1171,12 +1273,74 @@ mod recalibration {
                 "/usr/bin/chattr -i".to_owned(),
                 "/usr/bin/chattr +i".to_owned(),
                 TYPE_0.to_owned(),
-                START.to_owned(),
+                "suspend-sink speakers 0".to_owned(),
             ];
+            assert!(!changes.iter().any(|line| line.contains("systemctl")));
             let at = order.map(|text| changes.iter().position(|line| line.contains(&text)));
             assert!(
                 at.iter().all(Option::is_some) && at.is_sorted(),
                 "{at:?} {changes:#?}"
+            );
+        });
+    }
+
+    #[test]
+    fn a_calibration_is_refused_while_something_plays() {
+        run(async {
+            let console = console().await;
+            console.play(true);
+            let before = (console.variable(), console.kernel());
+            let error = console.recalibrate().await.unwrap_err();
+            assert_eq!(error.message(), BUSY);
+            only_suspended(&console.changes());
+            assert_eq!((console.variable(), console.kernel()), before);
+            assert_eq!(console.dsps(), [(true, 0); 2]);
+            assert_eq!(console.env.saved.get(LAST).unwrap(), None);
+            let state = console.audio.state();
+            assert_eq!(state["audio_fix_error"], BUSY);
+            assert_eq!(state["audio_profile"], TUNED);
+            assert_eq!(state["audio_calibration_available"], true);
+        });
+    }
+
+    /// The driver then refuses the protecting firmware, so the sound is stopped for it.
+    #[test]
+    fn sound_that_starts_during_a_calibration_does_not_keep_its_firmware() {
+        run(async {
+            let console = console().await;
+            console.sim.lock().unwrap().strict = true;
+            console.rule("/usr/bin/aplay", 1, Does::Plays);
+            console.recalibrate().await.unwrap();
+            assert_eq!(console.dsps(), [(true, 1); 2]);
+            assert_eq!(console.audio.state()["audio_fix_error"], UNPROTECTED);
+            let state = console.after(5).await;
+            assert_eq!(console.dsps(), [(true, 0); 2]);
+            assert_eq!(state["audio_fix_error"], "");
+            assert_eq!(state["audio_calibration_available"], true);
+            let changes = console.changes();
+            assert!(
+                changes.iter().any(|line| line.contains(START)),
+                "{changes:#?}"
+            );
+        });
+    }
+
+    /// The driver refused the first step, so the speakers never lost their protection.
+    #[test]
+    fn sound_that_starts_before_the_first_load_is_only_a_refusal() {
+        run(async {
+            let console = console().await;
+            console.sim.lock().unwrap().strict = true;
+            console.rule(OFF_L, 1, Does::Plays);
+            let error = console.recalibrate().await.unwrap_err();
+            assert_eq!(error.message(), BUSY);
+            assert_eq!(console.audio.state()["audio_fix_error"], BUSY);
+            assert_eq!(console.dsps(), [(true, 0); 2]);
+            console.after(60).await;
+            let changes = console.changes();
+            assert!(
+                !changes.iter().any(|line| line.contains("systemctl")),
+                "{changes:#?}"
             );
         });
     }
@@ -1196,6 +1360,7 @@ mod recalibration {
                     // the last look at the amplifiers failed; what the refusal asks for
                     console.call("reapply_audio_fix", &[]).await.unwrap();
                 }
+                console.sim.lock().unwrap().stubborn = false;
                 console.play(true);
                 let op = console.op(Kind::Work).0;
                 console.audio.call(op, "recalibrate_audio", vec![]).await
@@ -1204,7 +1369,9 @@ mod recalibration {
                 assert_eq!(console.dsps(), [(true, 0); 2]);
                 let ran = console.changes();
                 let last = |text: &str| ran.iter().rposition(|line| line.contains(text));
-                assert!(last("--user stop") <= last(START), "no sound: {ran:#?}");
+                let [off, on] = ["speakers 1", "speakers 0"].map(last);
+                assert!(off <= on, "no sound: {ran:#?}");
+                assert_eq!(last("systemctl"), None, "{ran:#?}");
                 let look = console.op(Kind::Work).0;
                 console.audio.look(look).await.unwrap();
                 json!([console.audio.state(), console.resistances()])
@@ -1268,24 +1435,16 @@ mod recalibration {
     #[test]
     fn what_fails_after_the_calibration_was_saved_is_only_a_warning() {
         run(async {
-            for (rule, text) in [
-                (
-                    START,
-                    "could not start PipeWire; restart the console if there is no sound",
-                ),
-                ("chattr +i", "could not relock audio calibration EFI"),
-            ] {
-                let console = console().await;
-                console.play(true);
-                console.rule(rule, 1, Does::Fails);
-                assert_eq!(console.recalibrate().await.unwrap(), Value::Null);
-                assert_eq!(console.resistances(), [11956, 11477]);
-                let state = console.audio.state();
-                assert_eq!(state["audio_fix_error"], text);
-                assert_eq!(state[LAST], SUMMARY);
-                assert_eq!(state["audio_calibration_available"], true);
-            }
             let console = console().await;
+            console.rule("chattr +i", 1, Does::Fails);
+            assert_eq!(console.recalibrate().await.unwrap(), Value::Null);
+            assert_eq!(console.resistances(), [11956, 11477]);
+            let state = console.audio.state();
+            let text = "could not relock audio calibration EFI";
+            assert_eq!(state["audio_fix_error"], text);
+            assert_eq!(state[LAST], SUMMARY);
+            assert_eq!(state["audio_calibration_available"], true);
+            let console = self::console().await;
             std::fs::remove_dir_all(console.root.0.join("settings")).unwrap();
             console.root.write("settings", "not a folder");
             assert_eq!(console.recalibrate().await.unwrap(), Value::Null);

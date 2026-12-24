@@ -48,6 +48,7 @@ Each with the test that fails on its behaviour, or the case that shows it.
 | A release of a fan left in manual mode that failed half-way was not finished. | It is. | `a_release_at_the_start_that_fails_is_finished` |
 | Any program with the name of a fan controller in its arguments blocked Fan Control. | What runs counts, not what is mentioned. | `a_fan_controller_is_known_by_what_runs_*` |
 | Sound that began after one look at the start was cut by the speaker tuning. | It is looked for before each step that would cut it. | `a_game_that_starts_while_the_monitor_works_keeps_its_sound` |
+| A change of the tuning or a calibration stopped PipeWire while a game played, which could crash the Steam client. | It is refused, unless the speakers may be without protection. | `a_change_of_the_tuning_is_refused_while_something_plays`, `a_calibration_is_refused_while_something_plays` |
 | What failed after a calibration was saved was told as a failed calibration. | It is a warning. | `what_fails_after_the_calibration_was_saved_is_only_a_warning` |
 | Speakers could stay with the calibration firmware, which does not protect them. | The normal one is loaded again until it is there. | `the_protecting_firmware_is_loaded_again_until_it_is_there` |
 | Every update with the OLED fix on asked for a restart of Gaming Mode, also when gamescope had loaded the same definition. | Which run loaded it is kept in `/run/ayaneo3companion-display`. | `an_update_asks_for_a_restart_only_with_another_definition` |

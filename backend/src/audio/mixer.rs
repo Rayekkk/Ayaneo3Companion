@@ -17,7 +17,7 @@ use crate::diag::{Key, shown};
 
 /// The amplifiers as their controls name them.
 const AMPLIFIERS: [&str; 2] = ["L0", "R0"];
-const BUSY: &str = "audio is currently playing; stop playback and try again";
+const BUSY: &str = "audio is playing; close the game or stop the playback, then try again";
 /// Why background work does not go on.
 const WAITS: &str = "audio is playing; speaker tuning waits until it stops";
 
@@ -33,10 +33,23 @@ pub enum Profile {
 /// What may happen to sound that plays.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Playback {
-    /// The user asked: it is interrupted for a moment.
+    /// The speakers may run without protection: PipeWire is stopped when nothing less closes the card.
     MayStop,
+    /// The user asked: the outputs are suspended, and the work fails when that does not close the card. PipeWire is
+    /// never stopped: the Steam client can crash with it, and the gamepad goes too.
+    Suspends,
     /// Work in the background: it is never interrupted, the work fails instead.
     Keeps,
+}
+
+impl Playback {
+    /// For what the user asks for, by the answer of [`calibration_loaded`].
+    pub fn asked(calibration: Option<bool>) -> Self {
+        match calibration {
+            Some(false) => Self::Suspends,
+            _ => Self::MayStop,
+        }
+    }
 }
 
 fn busy(text: &str) -> Error {
@@ -274,6 +287,9 @@ async fn silence(
     }
     silenced.sinks = suspend_sinks(op).await;
     if is_playing(op, card).await? {
+        if playback == Playback::Suspends {
+            return Err(busy(BUSY));
+        }
         op.check()?;
         silenced.services = true;
         stop_services(op).await?;

@@ -106,6 +106,7 @@ All notable changes to AYANEO 3 Companion, newest first.
 
 **Audio**
 - Loading the speaker tuning in the background never cuts the sound of a game.
+- Changing the tuning or recalibrating while a game plays sound is refused with the reason; it could crash Steam.
 - The speakers no longer stay on the calibration firmware, which does not protect them: the normal one is loaded again
   after a calibration, even while sound plays, until both amplifiers report it, and when you turn the tuning off.
 - A calibration that was saved is no longer reported as failed when only the cleanup after it failed.

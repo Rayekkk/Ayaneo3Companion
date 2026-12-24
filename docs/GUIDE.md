@@ -174,11 +174,13 @@ Each change is read back from the hardware. Uninstalling Companion turns bypass 
 
 **AYANEO speaker tuning** loads AYANEO's own profile for both speaker amplifiers instead of the
 generic one SteamOS uses. **Reapply audio fix** loads it again if the system reset the audio.
+Close games and stop other sound first: while something plays, these actions and **Recalibrate audio** change nothing
+and say so.
 
 <a href="screenshots/audio.png"><img src="screenshots/audio.png" alt="Speaker tuning and calibration" width="360"></a>
 
 **Recalibrate audio** measures both speakers again. Let the console cool to room
-temperature first, press **Start** and confirm; sound stops for a few seconds while it measures. Restart the console afterwards so the driver uses the
+temperature first, press **Start** and confirm; measuring takes a few seconds. Restart the console afterwards so the driver uses the
 new values. If something fails after the new values are saved, the page says so as a note; the
 calibration still counts.
 

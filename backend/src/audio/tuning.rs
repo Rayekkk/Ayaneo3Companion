@@ -210,10 +210,11 @@ pub async fn apply(op: &Op, playback: Playback) -> Result<Option<String>, Error>
 pub async fn remove(op: &Op, unprotected: bool) -> Result<Option<String>, Error> {
     op.require("audio tuning")?;
     let path = kernel_looks_in(op).await?;
+    let calibration = calibration_loaded(op).await;
     let warning = if path == FOLDER {
         let card = known_card(op).await?;
-        switch(op, card, Playback::MayStop, FOLDER, "").await?
-    } else if calibration_loaded(op).await.unwrap_or(unprotected) {
+        switch(op, card, Playback::asked(calibration), FOLDER, "").await?
+    } else if calibration.unwrap_or(unprotected) {
         let card = known_card(op).await?;
         switch(op, card, Playback::MayStop, &path, &path).await?
     } else {
