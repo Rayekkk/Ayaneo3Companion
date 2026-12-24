@@ -2,7 +2,7 @@
 
 All notable changes to AYANEO 3 Companion, newest first.
 
-## [2.0.0] - Unreleased
+## [2.0.0] - 2026-12-24
 
 ### ✨ Added
 
