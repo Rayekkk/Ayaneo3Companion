@@ -510,6 +510,28 @@ fn a_switch_that_wrote_nothing_is_not_told_as_undone() {
     });
 }
 
+/// EPP failed after its write and could not be put back; the switch that then cannot be saved undoes it.
+#[test]
+fn a_failed_cpu_write_is_undone_with_the_switch() {
+    run(async {
+        let other = game(json!(false), json!("204"));
+        let saved = json!({"settings": global(), "inactive_game_profiles": {"7": other}});
+        let bench = Bench::new().saved(saved);
+        bench.play("7");
+        let bench = bench.ready().await;
+        std::fs::remove_file(bench.helper_folder().join("ryzenadj")).unwrap();
+        bench.refusal("reapply", json!([])).await; // it is noticed
+        bench.state().breaks = Some(("epp0=204", "policy0/energy_performance_preference"));
+        bench.state().heals = Some(2); // the reads of the write and of its own way back
+        bench.disk_full(true);
+        let on = json!(["7", true]);
+        let error = bench.refusal("set_game_profile_active", on).await;
+        assert!(error.ends_with("; previous target restored"), "{error}");
+        assert_eq!(bench.cpu(), "0 77");
+        bench.disk_full(false);
+    });
+}
+
 /// Not knowing who sets the limits, or losing RyzenAdj just now, is a failure and changes no profile.
 #[test]
 fn a_profile_stays_as_it_is_when_the_limits_only_failed() {

@@ -215,6 +215,21 @@ fn another_programs_value_is_not_undone() {
     });
 }
 
+/// The first choice for a game makes its profile; a refused one leaves none, and nothing else in its place.
+#[test]
+fn a_refused_first_choice_for_a_game_leaves_no_profile() {
+    run(async {
+        let bench = saved(json!(false), json!("77"));
+        bench.play("7");
+        let bench = bench.ready().await;
+        bench.state().refused = vec!["epp1=power"];
+        let args = json!(["power", "7", false, "7", false]);
+        let error = bench.refusal("set_epp", args).await;
+        assert!(error.ends_with("; previous state restored"), "{error}");
+        assert_eq!(bench.file()["game_profiles"], json!({}));
+    });
+}
+
 /// The saved choice is what makes an uninstall put the control back.
 #[test]
 fn the_choice_stays_when_the_hardware_may_still_have_it() {

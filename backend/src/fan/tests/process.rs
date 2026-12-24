@@ -1168,7 +1168,22 @@ fn what_a_killed_session_left_is_released_at_the_start() {
         assert_eq!(seen["valid"], true);
         assert_eq!(seen["automatic"], true);
         assert_eq!(seen["source"], "passive");
+        // the receipt of the session stands: only one that says otherwise is corrected
+        let receipt = bench.json("last.json");
+        assert_eq!(receipt["automatic"], true);
+        look();
+        assert_eq!(bench.json("last.json"), receipt);
     }
+}
+
+/// Without a temperature there is no reading, but the firmware's own fan is no leftover.
+#[test]
+fn a_firmware_fan_without_a_temperature_is_nobodys_leftover() {
+    let bench = Bench::new();
+    bench.heat(106, 44);
+    let seen = Local(bench.host()).read_automatic();
+    assert_eq!(seen["error"], "Invalid APU temperature reading.");
+    assert_eq!(seen["ownership"]["state"], "unavailable");
 }
 
 /// Killed right after it took the fan, a session still leaves the proof that the duty is its own.

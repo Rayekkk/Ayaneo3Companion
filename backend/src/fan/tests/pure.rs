@@ -108,6 +108,13 @@ fn settings_are_read_and_written_as_1_5_0_did() {
     let older = Settings::parse(&older).unwrap().to_json();
     assert_eq!(older["assign_tdp_presets"], false);
     assert!(older.get("display_unit").is_none());
+    // why it was turned off counts only while it is off
+    for (enabled, stopped) in [(true, ""), (false, "Fan stalled.")] {
+        let mut saved = saved.clone();
+        saved["enabled"] = json!(enabled);
+        saved["stopped"] = json!("Fan stalled.");
+        assert_eq!(Settings::parse(&saved).unwrap().stopped, stopped);
+    }
     let mut other = saved.clone();
     for schema in [
         json!(0),

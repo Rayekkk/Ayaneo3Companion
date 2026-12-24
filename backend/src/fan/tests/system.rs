@@ -16,8 +16,9 @@ use nix::sys::socket::{ControlMessage, MsgFlags, sendmsg};
 
 use super::bench::{Bench, until};
 use crate::core::Clock;
+use crate::fan::Hardware;
 use crate::fan::backup::independent_hard_max;
-use crate::fan::client::{accepted, recovered};
+use crate::fan::client::{Local, accepted, recovered};
 use crate::fan::guardian::{check_awake, stop_release};
 use crate::fan::hwmon::outcome_of;
 use crate::fan::sleep::{Login, SleepGuard};
@@ -220,6 +221,14 @@ fn a_look_that_takes_too_long_is_given_up() {
         });
         let text = "Fan ownership scan exceeded its time budget.";
         fails(check_owners(&bench.root()), "Retry", text);
+    });
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let _held = std::fs::OpenOptions::new().write(true).open(&line).unwrap();
+            std::thread::sleep(Duration::from_millis(600));
+        });
+        let seen = Local(bench.host()).read_automatic();
+        assert_eq!(seen["ownership"]["state"], "unavailable");
     });
 }
 

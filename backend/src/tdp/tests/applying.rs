@@ -346,6 +346,8 @@ fn a_stop_during_a_write_leaves_the_limits_that_are_saved() {
         (Duration::MAX, Duration::ZERO),
         (Duration::MAX, Duration::MAX),
         (short, short),
+        // an undo may take longer than one run gets at least
+        (Duration::MAX, Duration::from_secs(1)),
     ] {
         run(async {
             let bench = Bench::new().with(json!({})).ready().await;
@@ -397,6 +399,21 @@ fn a_stop_during_an_undo_is_quick() {
             assert!(took <= Duration::from_millis(2500), "{hangs}: {took:?}");
         });
     }
+}
+
+/// Only a stop shortens a run.
+#[test]
+fn a_slow_write_is_waited_for_without_a_stop() {
+    run(async {
+        let bench = Bench::new().with(json!({})).ready().await;
+        let slow = Duration::from_secs(4);
+        bench
+            .env
+            .programs
+            .slow("--stapm-limit=", slow, Arc::default());
+        bench.call("apply_tdp", new("", [20, 25, 30], "")).await;
+        assert_eq!(bench.state().smu, [20.0, 25.0, 30.0]);
+    });
 }
 
 /// It wrote nothing, so there is nothing to undo and no limit to check.

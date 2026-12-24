@@ -892,6 +892,9 @@ fn what_we_left_is_released_once_at_the_start() {
             assert_eq!(test.state().await["error"], "");
             let left = test.env.diag.find("foreign_override_left");
             assert_eq!(left.is_some(), !ours);
+            test.did();
+            test.wait(120.0).await;
+            assert!(test.did().is_empty(), "nothing is owed any more");
         }
 
         let test = Test::new();
