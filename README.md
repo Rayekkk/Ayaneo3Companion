@@ -27,7 +27,7 @@
 <tr>
 <td align="center" width="25%"><a href="docs/screenshots/key-binding.png"><img src="docs/screenshots/key-binding.png" alt="Key binding page with Fix key binding and TM Guard"></a><br><a href="docs/GUIDE.md#key-binding">Key binding</a></td>
 <td align="center" width="25%"><a href="docs/screenshots/vibration.png"><img src="docs/screenshots/vibration.png" alt="Vibration page with strength, FF Gain and test"></a><br><a href="docs/GUIDE.md#vibration">Vibration</a></td>
-<td align="center" width="25%"><a href="docs/screenshots/audio.png"><img src="docs/screenshots/audio.png" alt="Audio page with speaker tuning and calibration"></a><br><a href="docs/GUIDE.md#audio">Audio</a></td>
+<td align="center" width="25%"><a href="docs/screenshots/audio.png"><img src="docs/screenshots/audio.png" alt="Audio page with speaker tuning"></a><br><a href="docs/GUIDE.md#audio">Audio</a></td>
 <td align="center" width="25%"><a href="docs/screenshots/oled-display.png"><img src="docs/screenshots/oled-display.png" alt="OLED display page with the display definition"></a><br><a href="docs/GUIDE.md#oled-display">OLED display</a></td>
 </tr>
 </table>
@@ -152,4 +152,4 @@ Most of this code was written by AI. What I tested, and what I haven't, is liste
 
 ## About this project
 
-Released under the [GPL-3.0-or-later](LICENSE) license with the [additional terms](ADDITIONAL-TERMS.md); other licenses are listed in [NOTICE](NOTICE). Thanks to the [people and projects](docs/GUIDE.md#credits) it builds on. Not affiliated with AYANEO.
+Released under [GPL-3.0-or-later](LICENSE) with [additional terms](ADDITIONAL-TERMS.md). The logo and banner are not covered by it, see [NOTICE](NOTICE); it also lists other licenses. Thanks to the [people and projects](docs/GUIDE.md#credits) it builds on. Not affiliated with AYANEO.

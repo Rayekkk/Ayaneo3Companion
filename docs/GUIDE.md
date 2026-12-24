@@ -52,7 +52,8 @@ now and the live APU power.
   settings: choose **Custom** again and the sliders start from them, unsaved until you press **Apply**.
 - **Settings for &lt;game&gt;** (while a game runs) chooses **Global**, **This game**, or
   **This game + charger** for different settings on battery and on charger. **Global** keeps
-  the game's settings unused instead of deleting them.
+  the game's settings unused instead of deleting them. To remove them, press **Delete profile for &lt;game&gt;** under
+  **More** while the game runs and TDP control is on.
 - Turned off, Companion sets no limits: the last ones it set stay until the console
   restarts. A game's own settings, also those for the CPU, are paused.
 - If the console refuses or lowers the limits several times in a row, the line under the switch says
@@ -94,7 +95,7 @@ the graph and use the controller:
 | A | Start editing points |
 | LB / RB | Select the previous / next point |
 | D-pad left / right | Change the temperature by 1°C |
-| D-pad up / down | Change the speed by the selected step |
+| D-pad up / down | Change the speed by **Speed edit step** (1, 2, 5 or 10%) |
 | B | Finish editing |
 
 **Starting curve** offers **Silent**, **Balanced** and **Aggressive**. **Full screen curve
@@ -177,7 +178,7 @@ generic one SteamOS uses. **Reapply audio fix** loads it again if the system res
 Close games and stop other sound first: while something plays, these actions and **Recalibrate audio** change nothing
 and say so.
 
-<a href="screenshots/audio.png"><img src="screenshots/audio.png" alt="Speaker tuning and calibration" width="360"></a>
+<a href="screenshots/audio.png"><img src="screenshots/audio.png" alt="Speaker tuning" width="360"></a>
 
 **Recalibrate audio** measures both speakers again. Let the console cool to room
 temperature first, press **Start** and confirm; measuring takes a few seconds. Restart the console afterwards so the driver uses the
@@ -228,7 +229,7 @@ the official store stay installed, but get no update offers while it is selected
 | "Could not leave TM mode; press TM until the light is white" | TM Guard stopped after three attempts. Press TM until the light is white. |
 | An arrow key stays pressed after TM mode | It can stay when TM mode ends while the D-pad is held, also through a change of the controller in the panel. TM Guard clears it by restarting the controller. With TM Guard off, turn it on or restart the console. |
 | Controller controls are unavailable | When the page names the system's own driver (`hid-ayaneo`), only FF Gain works. After an eject, insert both modules or use **Reset Magic Modules** on the touchscreen. |
-| TDP changes are refused | PowerStation controls TDP; stop it to use Companion's TDP. |
+| TDP changes are refused | When the page names PowerStation, stop it to use Companion's TDP. When it says that `ryzenadj` is unavailable, connect to the internet and press **Retry helper download** under **More**. |
 | Fan Control is blocked | Stop the other fan program (jupiter-fan-control, HHD, fancontrol). |
 | Fan Control is not available | Your kernel has no `ayaneo-ec` fan interface yet; Fan Control needs SteamOS 3.9.8 or newer. |
 | Magic Modules stays on "detecting…" on Bazzite | Known on Bazzite 44; follow [issue #3](https://github.com/Rayekkk/Ayaneo3Companion/issues/3). |
@@ -351,7 +352,7 @@ x86_64 musl.
 npm ci --ignore-scripts --no-audit --no-fund
 npm run typecheck      # frontend types
 npm run test:frontend  # frontend regression suites
-npm run test:backend   # the panel's calls against the backend's (Python script)
+npm run test:backend   # the installer, the releases and the panel's calls (Python scripts)
 npm run test:rust      # fmt, clippy, tests on Windows, Linux and as root, cargo deny
 npm run build          # compile the frontend and the backend
 npm run package        # create artifacts/Ayaneo3Companion-<version>.zip
@@ -363,9 +364,11 @@ only (the aarch64 job is skipped because `plugin.json` lists no aarch64 backend)
 mocked, so startup, sleep, charger changes, module swaps and the controller still need testing
 on an AYANEO 3.
 
+The code shared with my other Decky plugins comes from [DeckyKit-RS](https://github.com/Rayekkk/DeckyKit-RS) at one
+tag, named in `package.json`, `backend/Cargo.toml` and `.github/workflows/`.
+
 ## Credits
 
-- [LegionGo2Companion](https://github.com/Rayekkk/LegionGo2Companion) - TDP Control, Fan Control and the panel layout
 - [Handheld Daemon (HHD)](https://github.com/hhd-dev/hhd) - prior art for the AYANEO 3 controller protocol and module table; no HHD code is included
 - [HHD hardware firmware](https://github.com/hhd-dev/hwfirm) - the speaker calibration file, downloaded at runtime
 - [RyzenAdj](https://github.com/FlyGoat/RyzenAdj), [InputPlumber](https://github.com/ShadowBlip/InputPlumber), the Linux `ayaneo-ec` driver and [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) - the supporting tools and interfaces

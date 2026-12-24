@@ -2,7 +2,8 @@ AYANEO 3 Companion
 Copyright (c) 2026 Rayek
 
 AYANEO 3 Companion is licensed under the GNU General Public License, version 3 or (at your option) any later version, see LICENSE,
-with the additional terms in ADDITIONAL-TERMS.md.
+with the additional terms in ADDITIONAL-TERMS.md. Versions up to 1.5.0 stay under the BSD 3-Clause License they were
+released with.
 
 The source of every release, including that of the programs in bin/, is at its tag in
 https://github.com/Rayekkk/Ayaneo3Companion. It is built with DeckyKit-RS (https://github.com/Rayekkk/DeckyKit-RS), under the same
