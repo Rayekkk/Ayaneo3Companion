@@ -240,3 +240,18 @@ fn a_change_that_went_wrong_works_when_made_again() {
         ));
     }
 }
+
+/// Damaged, or beside a choice of the user, it must not decide what the controller gets.
+#[test]
+fn only_a_whole_baseline_without_a_choice_is_used() {
+    let (baseline, choice) = (json!({"color": "ff0000"}), json!({"color": "00ffff"}));
+    for (saved, baseline, used) in [
+        (None, &baseline, true),
+        (Some(&choice), &baseline, false),
+        (None, &json!("ff0000"), false),
+    ] {
+        let mut state = State::default();
+        state.load(saved, Some(baseline));
+        assert_eq!(state.original.is_some(), used, "{saved:?} {baseline}");
+    }
+}
