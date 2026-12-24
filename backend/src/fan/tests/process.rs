@@ -982,6 +982,44 @@ fn a_foreign_writer_is_a_fault_with_its_readings() {
     }
 }
 
+/// A warm console: the kernel refuses `pwm1` with EIO while the firmware drives the fan.
+#[test]
+fn a_fan_is_shown_taken_and_given_back_without_the_firmwares_duty() {
+    let bench = Bench::new();
+    bench.mark("no-duty", "2");
+    let seen = Local(bench.host()).read_automatic();
+    assert_eq!(seen["valid"], true, "{seen}");
+    assert_eq!(seen["rpm"], AUTOMATIC_RPM);
+    assert_eq!(seen["ownership"]["state"], "firmware_auto");
+    let client = bench.running();
+    assert_eq!(bench.duty(), Some(30));
+    assert!(client.snapshot()["pwm"].is_number());
+    client.configure(false, &CURVE).unwrap();
+    assert_eq!(bench.duty(), None);
+    let state = client.snapshot();
+    assert_eq!(state["automatic_reads"], 3);
+    assert_eq!(state["pwm"], Value::Null, "not the duty from before");
+    client.configure(true, &CURVE).unwrap();
+    assert_eq!(bench.duty(), Some(30));
+    send(&client, "guardian_pid", Signal::SIGKILL);
+    assert_eq!(bench.released(2.0)["reason"], "Fan owner died");
+}
+
+#[test]
+fn a_duty_of_ours_that_cannot_be_read_ends_the_session() {
+    let bench = Bench::new();
+    let client = bench.running();
+    bench.mark("no-duty", "1");
+    let text = "Fan pwm1 read failed.";
+    assert_eq!(ended(&client, 2.0), ("retry".into(), text.into()));
+    bench.released(1.0);
+    // nor is the fan taken when what was written does not read back
+    let client = bench.started();
+    let refused = client.configure(true, &CURVE).unwrap_err();
+    assert_eq!(refused.message(), text);
+    bench.released(1.0);
+}
+
 #[test]
 fn a_bad_temperature_is_a_fault() {
     let bench = Bench::new();

@@ -528,11 +528,12 @@ fn a_write_that_did_not_arrive_is_an_error() {
 #[test]
 fn a_reading_has_to_make_sense() {
     let (_scratch, device, mut fan) = device();
-    for (name, value) in [
-        ("fan1_input", "10001"),
-        ("fan1_input", "-1"),
-        ("pwm1", "256"),
+    for (mode, name, value) in [
+        ("2", "fan1_input", "10001"),
+        ("1", "fan1_input", "-1"),
+        ("1", "pwm1", "256"),
     ] {
+        device.set("pwm1_enable", mode);
         let good = device.0.lock().unwrap().values[name].clone();
         device.set(name, value);
         fails(fan.status(), "Fault", "Implausible fan telemetry.");
@@ -540,6 +541,7 @@ fn a_reading_has_to_make_sense() {
         fails(fan.status(), "Retry", &format!("Fan {name} read failed."));
         device.set(name, &good);
     }
+    device.set("pwm1_enable", "2");
     fan.plausible().unwrap();
     device.0.lock().unwrap().modes = vec![1, 2];
     let text = "Fan mode readings are unstable; Fan Control stays on automatic.";
@@ -548,6 +550,32 @@ fn a_reading_has_to_make_sense() {
     device.set("pwm1_enable", "x");
     fan.release().unwrap();
     assert_eq!(device.writes(), ["pwm1_enable=2"]);
+}
+
+/// The kernel refuses `pwm1` with EIO while the firmware drives a warm fan.
+#[test]
+fn an_unreadable_duty_matters_only_when_the_firmware_does_not_drive_the_fan() {
+    let (_scratch, device, mut fan) = device();
+    let unreadable = "Fan pwm1 read failed.";
+    device.set("pwm1", "x");
+    let status = fan.plausible().unwrap();
+    let map = json!({"rpm": 2100, "override": null, "mode": 2, "pwm": null});
+    assert_eq!(Value::Object(status.to_map()), map);
+    for mode in ["0", "1"] {
+        device.set("pwm1_enable", mode);
+        fails(fan.status(), "Retry", unreadable);
+    }
+    device.set("pwm1_enable", "2");
+    device.0.lock().unwrap().modes = vec![1, 2]; // somebody takes the fan between two readings
+    fails(fan.plausible(), "Retry", unreadable);
+    // a write counts only once it reads back
+    device.0.lock().unwrap().deaf = "pwm1_enable";
+    let text = "Fan target readback failed.";
+    fails(fan.set_target(50, &|| false), "Fault", text);
+    device.0.lock().unwrap().deaf = "pwm1";
+    fails(fan.set_target(50, &|| false), "Retry", unreadable);
+    device.0.lock().unwrap().deaf = "";
+    fan.set_target(50, &|| false).unwrap();
 }
 
 #[test]

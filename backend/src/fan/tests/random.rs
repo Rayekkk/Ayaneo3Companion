@@ -134,7 +134,8 @@ proptest! {
         let lock = std::fs::File::open(scratch.0.join("ec.lock")).unwrap();
         let mut fan = Ec::new(Box::new(Hwmon::find(&scratch.root()).unwrap()), lock);
         let number = |text: &str| text.trim().parse::<i64>().ok();
-        let sane = number(&mode).is_some() && number(&pwm).is_some_and(|n| (0..=255).contains(&n))
+        let duty = number(&pwm).map_or(number(&mode) == Some(2), |n| (0..=255).contains(&n));
+        let sane = number(&mode).is_some() && duty
             && number(&rpm).is_some_and(|n| (0..=10_000).contains(&n));
         let status = fan.transaction(Ec::status);
         prop_assert_eq!(status.is_ok(), sane);

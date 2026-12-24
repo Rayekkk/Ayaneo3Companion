@@ -102,6 +102,7 @@ All notable changes to AYANEO 3 Companion, newest first.
 - A fan reading that fails says **Fan reading unavailable** with the reason. **Another app controls the fan** is shown
   when a fan program runs, or when the fan has a manual speed while Fan Control is off.
 - An unsaved curve can always be saved unless that same curve was changed elsewhere.
+- On a warm console the fan speed no longer disappears in **Automatic**, and Fan Control can be turned on.
 
 **Audio**
 - Loading the speaker tuning in the background never cuts the sound of a game.

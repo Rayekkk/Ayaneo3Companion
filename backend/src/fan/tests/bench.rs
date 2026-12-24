@@ -223,6 +223,11 @@ impl FakeFan {
 impl Attributes for FakeFan {
     fn read(&mut self, name: &str) -> Result<String, Error> {
         self.hang()?;
+        let refused =
+            |mode: String| mode == attribute(&self.fake.folder, "pwm1_enable").to_string();
+        if name == "pwm1" && self.fake.marked("no-duty").is_some_and(refused) {
+            return Err(std::io::Error::from_raw_os_error(5).into()); // EIO
+        }
         if name != "fan1_input" {
             return self.files.read(name);
         }

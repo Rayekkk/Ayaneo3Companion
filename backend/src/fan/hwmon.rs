@@ -170,7 +170,8 @@ pub struct Status {
     pub rpm: i64,
     pub drive: Drive,
     mode: i64,
-    pwm: i64,
+    /// `None`: the firmware drives the fan and the kernel does not tell its duty.
+    pwm: Option<i64>,
     /// Set when three readings in a row said that the firmware drives the fan.
     pub automatic_reads: Option<i64>,
 }
@@ -233,13 +234,19 @@ impl Ec {
     }
 
     pub fn status(&mut self) -> Result<Status, Error> {
-        let (mode, pwm, rpm) = (self.read(ENABLE)?, self.read(DUTY)?, self.read(TACH)?);
-        if !(0..=10000).contains(&rpm) || !(0..=255).contains(&pwm) {
+        let (mode, pwm) = (self.read(ENABLE)?, self.read(DUTY));
+        // measured on the console: once it is warm, `pwm1` fails with EIO while the firmware drives the fan
+        let pwm = match mode {
+            AUTOMATIC => pwm.ok(),
+            _ => Some(pwm?),
+        };
+        let rpm = self.read(TACH)?;
+        if !(0..=10000).contains(&rpm) || pwm.is_some_and(|pwm| !(0..=255).contains(&pwm)) {
             return Err(fault("Implausible fan telemetry."));
         }
-        let drive = match mode {
-            AUTOMATIC => Drive::Automatic,
-            MANUAL => Drive::Manual(pct_for(pwm)),
+        let drive = match (mode, pwm) {
+            (AUTOMATIC, _) => Drive::Automatic,
+            (MANUAL, Some(pwm)) => Drive::Manual(pct_for(pwm)),
             _ => Drive::Other(mode),
         };
         Ok(Status {
