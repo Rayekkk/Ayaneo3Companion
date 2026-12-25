@@ -18,7 +18,7 @@ license = "GPL-3.0-or-later"
 publish = false
 
 [dependencies]
-deckykit = { git = "https://github.com/Rayekkk/DeckyKit-RS", tag = "v1.0.0", version = "=1.0.0", features = ["update"] }
+deckykit = { git = "https://github.com/Rayekkk/DeckyKit-RS", tag = "v1.1.0", version = "=1.1.0", features = ["update"] }
 ayaneo-sys = { path = "sys" }
 # the RyzenAdj archive; the same crate and backend dk reads updates with
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
@@ -33,7 +33,7 @@ tokio = { version = "1", default-features = false, features = ["io-util", "macro
 nix = { version = "0.30", default-features = false, features = ["dir", "fs", "poll", "process", "signal", "socket", "time", "uio", "user"] }
 
 [dev-dependencies]
-deckykit = { git = "https://github.com/Rayekkk/DeckyKit-RS", tag = "v1.0.0", version = "=1.0.0", features = ["testing"] }
+deckykit = { git = "https://github.com/Rayekkk/DeckyKit-RS", tag = "v1.1.0", version = "=1.1.0", features = ["testing"] }
 proptest = { version = "1", default-features = false, features = ["std"] }
 tokio = { version = "1", default-features = false, features = ["test-util"] }
 

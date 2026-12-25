@@ -42,6 +42,7 @@ use crate::core::{Account, Clock, Core, Env, Module, Programs, Root, Store};
 use crate::diag::Diag;
 
 fn main() {
+    dk::plugin::relay_if_asked(); // first: under Decky Loader main runs twice
     let args: Vec<String> = std::env::args().skip(1).collect();
     let code = match args.first().map(String::as_str) {
         None => backend(),
